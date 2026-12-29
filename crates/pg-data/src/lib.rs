@@ -2,6 +2,7 @@
 //! spread tracker shared by backtest, paper/demo, and live research pipelines.
 
 pub mod bar;
+pub mod catalog;
 pub mod csv_loader;
 pub mod error;
 pub mod spread;
@@ -9,6 +10,7 @@ pub mod store;
 pub mod validator;
 
 pub use bar::{Timeframe, UtcBar};
+pub use catalog::{CatalogEntry, CatalogManifest, LocalBarCatalog};
 pub use csv_loader::{load_bars_from_csv_file, parse_bars_csv};
 pub use error::DataError;
 pub use spread::{SpreadStats, SpreadTracker};

@@ -18,4 +18,8 @@ pub enum ComplianceError {
         /// Validation failure explanation.
         reason: String,
     },
+
+    /// News calendar persistence error.
+    #[error("news calendar error: {0}")]
+    NewsCalendar(String),
 }

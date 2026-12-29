@@ -1,0 +1,37 @@
+# ProtoGen DST-Aware Trading Session Definitions (IANA Timezones Only)
+# Never hardcode fixed UTC offsets for London, New York, or Tokyo.
+
+[sessions.tokyo]
+timezone = "Asia/Tokyo"
+open_local = "09:00"
+close_local = "15:00"
+description = "Tokyo equity/FX liquidity window"
+
+[sessions.london]
+timezone = "Europe/London"
+open_local = "08:00"
+close_local = "16:30"
+description = "London core session (GMT winter / BST summer)"
+
+[sessions.new_york]
+timezone = "America/New_York"
+open_local = "08:00"
+close_local = "17:00"
+description = "New York core session (EST winter / EDT summer)"
+
+[sessions.london_ny_overlap]
+timezone = "America/New_York"
+open_local = "08:00"
+close_local = "12:00"
+description = "Peak FX/Metals liquidity overlap"
+
+[sessions.rollover]
+timezone = "America/New_York"
+open_local = "16:55"
+close_local = "18:05"
+description = "Daily swap rollover window (wide spreads; entry guarded)"
+
+[prop_firm_reset.fundingpips]
+timezone = "Etc/GMT-3"
+reset_local = "00:00"
+description = "Fixed UTC+3 daily reset (no DST)"
