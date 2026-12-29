@@ -10,8 +10,11 @@ pub const DEFAULT_BIND_HOST: &str = "127.0.0.1";
 /// Default local API port.
 pub const DEFAULT_PORT: u16 = 8787;
 
-/// Embedded SQLite WAL migration script.
+/// Embedded SQLite WAL migration script (v1).
 pub const INITIAL_MIGRATION_SQL: &str = include_str!("../migrations/0001_init.sql");
+
+/// Embedded SQLite v2 platform migration script (idempotent upgrade).
+pub const MIGRATION_V2_SQL: &str = include_str!("../migrations/0002_platform_v1.sql");
 
 /// Canonical route manifest served to the browser-first Operating Center (`ui/`).
 pub const API_ROUTES: &[(&str, &str)] = &[

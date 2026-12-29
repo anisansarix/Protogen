@@ -10,11 +10,11 @@ use std::str::FromStr;
 use chrono::{NaiveDate, Utc};
 use pg_compliance::AccountComplianceState;
 use pg_engine::{AuditEvent, StateStore};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::api::INITIAL_MIGRATION_SQL;
+use crate::api::{INITIAL_MIGRATION_SQL, MIGRATION_V2_SQL};
 
 /// Persisted account record returned by `GET /api/v1/accounts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,7 +43,8 @@ pub struct StoredAccountRecord {
 
 /// SQLite-backed state store guaranteeing atomic crash-safe compliance persistence.
 pub struct SqliteStateStore {
-    conn: Connection,
+    pub(crate) conn: Connection,
+    min_day_profit_thresholds: BTreeMap<String, Decimal>,
 }
 
 impl SqliteStateStore {
@@ -58,6 +59,21 @@ impl SqliteStateStore {
         Self::init(conn)
     }
 
+    /// Opens an existing SQLite database strictly in read-only mode (for `pg-mcp`).
+    pub fn open_read_only(path: &Path) -> Result<Self, String> {
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|err| err.to_string())?;
+        conn.pragma_update(None, "busy_timeout", 5000)
+            .map_err(|err| err.to_string())?;
+        Ok(Self {
+            conn,
+            min_day_profit_thresholds: BTreeMap::new(),
+        })
+    }
+
     /// Opens an isolated in-memory SQLite database (useful for tests).
     pub fn open_in_memory() -> Result<Self, String> {
         let conn = Connection::open_in_memory().map_err(|err| err.to_string())?;
@@ -67,9 +83,97 @@ impl SqliteStateStore {
     fn init(conn: Connection) -> Result<Self, String> {
         conn.execute_batch(INITIAL_MIGRATION_SQL)
             .map_err(|err| err.to_string())?;
+        conn.execute_batch(MIGRATION_V2_SQL)
+            .map_err(|err| err.to_string())?;
         conn.pragma_update(None, "busy_timeout", 5000)
             .map_err(|err| err.to_string())?;
-        Ok(Self { conn })
+        Ok(Self {
+            conn,
+            min_day_profit_thresholds: BTreeMap::new(),
+        })
+    }
+
+    /// Registers an account's exact minimum qualifying day profit in USD
+    /// (`profile.min_day_profit_pct * initial_balance`) so `daily_pnl.qualifying`
+    /// never falls back to `pnl > 0`.
+    pub fn register_qualifying_threshold(&mut self, account_id: &str, min_day_profit_usd: Decimal) {
+        self.min_day_profit_thresholds
+            .insert(account_id.to_owned(), min_day_profit_usd);
+    }
+
+    /// Atomically persists compliance state using an explicit qualifying-day threshold USD.
+    pub fn save_compliance_state_with_threshold(
+        &mut self,
+        state: &AccountComplianceState,
+        min_day_profit_usd: Option<Decimal>,
+    ) -> Result<(), String> {
+        let now = Utc::now().to_rfc3339();
+        let tx = self.conn.transaction().map_err(|err| err.to_string())?;
+
+        tx.execute(
+            "INSERT INTO account_compliance_state (
+                account_id, sod_equity, high_water_mark, trailing_locked,
+                daily_profit_locked, last_trade_date, updated_at_utc
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(account_id) DO UPDATE SET
+                sod_equity = excluded.sod_equity,
+                high_water_mark = excluded.high_water_mark,
+                trailing_locked = excluded.trailing_locked,
+                daily_profit_locked = excluded.daily_profit_locked,
+                last_trade_date = excluded.last_trade_date,
+                updated_at_utc = excluded.updated_at_utc",
+            params![
+                state.account_id,
+                state.sod_equity.to_string(),
+                state.high_water_mark.to_string(),
+                i64::from(state.trailing_locked),
+                i64::from(state.daily_profit_locked),
+                state.last_trade_date.to_string(),
+                now
+            ],
+        )
+        .map_err(|err| err.to_string())?;
+
+        for (date, pnl) in &state.daily_pnl_by_date {
+            // Fail closed: if no qualifying threshold is registered, never assume pnl > 0 qualifies.
+            let is_qualifying = match min_day_profit_usd {
+                Some(threshold) if threshold > Decimal::ZERO => *pnl >= threshold,
+                _ => false,
+            };
+            tx.execute(
+                "INSERT INTO daily_pnl (account_id, trade_date, pnl_usd, qualifying)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(account_id, trade_date) DO UPDATE SET
+                    pnl_usd = excluded.pnl_usd,
+                    qualifying = excluded.qualifying",
+                params![
+                    state.account_id,
+                    date.to_string(),
+                    pnl.to_string(),
+                    i64::from(is_qualifying)
+                ],
+            )
+            .map_err(|err| err.to_string())?;
+        }
+
+        tx.commit().map_err(|err| err.to_string())?;
+        Ok(())
+    }
+
+    /// Reads the stored `qualifying` flag for a specific `(account_id, trade_date)`.
+    pub fn load_daily_qualifying(
+        &self,
+        account_id: &str,
+        trade_date: NaiveDate,
+    ) -> Result<Option<bool>, String> {
+        self.conn
+            .query_row(
+                "SELECT qualifying FROM daily_pnl WHERE account_id = ?1 AND trade_date = ?2",
+                params![account_id, trade_date.to_string()],
+                |r| Ok(r.get::<_, i64>(0)? != 0),
+            )
+            .optional()
+            .map_err(|err| err.to_string())
     }
 
     /// Upserts an account definition row (required before saving compliance state due to FK).
@@ -153,52 +257,11 @@ impl SqliteStateStore {
 
 impl StateStore for SqliteStateStore {
     fn save_compliance_state(&mut self, state: &AccountComplianceState) -> Result<(), String> {
-        let now = Utc::now().to_rfc3339();
-        let tx = self.conn.transaction().map_err(|err| err.to_string())?;
-
-        tx.execute(
-            "INSERT INTO account_compliance_state (
-                account_id, sod_equity, high_water_mark, trailing_locked,
-                daily_profit_locked, last_trade_date, updated_at_utc
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             ON CONFLICT(account_id) DO UPDATE SET
-                sod_equity = excluded.sod_equity,
-                high_water_mark = excluded.high_water_mark,
-                trailing_locked = excluded.trailing_locked,
-                daily_profit_locked = excluded.daily_profit_locked,
-                last_trade_date = excluded.last_trade_date,
-                updated_at_utc = excluded.updated_at_utc",
-            params![
-                state.account_id,
-                state.sod_equity.to_string(),
-                state.high_water_mark.to_string(),
-                i64::from(state.trailing_locked),
-                i64::from(state.daily_profit_locked),
-                state.last_trade_date.to_string(),
-                now
-            ],
-        )
-        .map_err(|err| err.to_string())?;
-
-        for (date, pnl) in &state.daily_pnl_by_date {
-            tx.execute(
-                "INSERT INTO daily_pnl (account_id, trade_date, pnl_usd, qualifying)
-                 VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(account_id, trade_date) DO UPDATE SET
-                    pnl_usd = excluded.pnl_usd,
-                    qualifying = excluded.qualifying",
-                params![
-                    state.account_id,
-                    date.to_string(),
-                    pnl.to_string(),
-                    i64::from(*pnl > Decimal::ZERO)
-                ],
-            )
-            .map_err(|err| err.to_string())?;
-        }
-
-        tx.commit().map_err(|err| err.to_string())?;
-        Ok(())
+        let threshold = self
+            .min_day_profit_thresholds
+            .get(&state.account_id)
+            .copied();
+        self.save_compliance_state_with_threshold(state, threshold)
     }
 
     fn load_compliance_state(
@@ -350,6 +413,65 @@ mod tests {
         assert_eq!(loaded, original);
         assert_eq!(reopened.list_accounts().unwrap().len(), 1);
 
+        let _ = std::fs::remove_file(&db_path);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn qualifying_day_requires_min_day_profit_threshold() {
+        let mut store = SqliteStateStore::open_in_memory().unwrap();
+        store.upsert_account(&sample_account()).unwrap();
+        // FundingPips Zero $25K: 0.25% = $62.50
+        store.register_qualifying_threshold("fp_zero_25k_demo", dec!(62.50));
+
+        let d1 = NaiveDate::from_ymd_opt(2026, 6, 15).unwrap();
+        let d2 = NaiveDate::from_ymd_opt(2026, 6, 16).unwrap();
+        let d3 = NaiveDate::from_ymd_opt(2026, 6, 17).unwrap();
+        let mut pnl = BTreeMap::new();
+        pnl.insert(d1, dec!(1.00));
+        pnl.insert(d2, dec!(62.49));
+        pnl.insert(d3, dec!(62.50));
+
+        let state = AccountComplianceState {
+            account_id: "fp_zero_25k_demo".to_owned(),
+            sod_equity: dec!(25000.00),
+            high_water_mark: dec!(25125.99),
+            trailing_locked: false,
+            daily_profit_locked: false,
+            last_trade_date: d3,
+            daily_pnl_by_date: pnl,
+        };
+        store.save_compliance_state(&state).unwrap();
+
+        assert_eq!(store.load_daily_qualifying("fp_zero_25k_demo", d1).unwrap(), Some(false));
+        assert_eq!(store.load_daily_qualifying("fp_zero_25k_demo", d2).unwrap(), Some(false));
+        assert_eq!(store.load_daily_qualifying("fp_zero_25k_demo", d3).unwrap(), Some(true));
+    }
+
+    #[test]
+    fn kill_switch_persists_across_reopen_and_read_only_blocks_writes() {
+        let dir = std::env::temp_dir().join("protogen_sqlite_v2_test");
+        let _ = std::fs::create_dir_all(&dir);
+        let db_path = dir.join("v2_test.db");
+        let _ = std::fs::remove_file(&db_path);
+
+        {
+            let mut store = SqliteStateStore::open_file(&db_path).unwrap();
+            store.upsert_account(&sample_account()).unwrap();
+            store
+                .set_kill_switch("fp_zero_25k_demo", true, "CPI volatility", Utc::now())
+                .unwrap();
+        }
+
+        let mut ro = SqliteStateStore::open_read_only(&db_path).unwrap();
+        let ks = ro.get_kill_switch("fp_zero_25k_demo").unwrap();
+        assert!(ks.engaged);
+        assert_eq!(ks.reason, "CPI volatility");
+        assert!(ro
+            .set_kill_switch("fp_zero_25k_demo", false, "should fail", Utc::now())
+            .is_err());
+
+        drop(ro);
         let _ = std::fs::remove_file(&db_path);
         let _ = std::fs::remove_dir_all(&dir);
     }
