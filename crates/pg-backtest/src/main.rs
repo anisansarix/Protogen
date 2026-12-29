@@ -12,11 +12,12 @@ use std::env;
 use std::fs;
 use std::path::Path;
 
+use chrono::Datelike;
 use pg_backtest::{
     run_strategy_evaluation, BacktestOptions, LoadedSymbolData, MonteCarloConfig, WalkForwardConfig,
 };
 use pg_core::{InstrumentConfig, PropFirmProfile};
-use pg_data::{load_bars_from_csv_file, Timeframe};
+use pg_data::{load_bars_from_csv_file, resample_h1_to_h4, Timeframe};
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -136,6 +137,31 @@ fn main() {
             "Gate      -> demo_approved={} failures={:?}",
             report.promotion_gate.demo_approved, report.promotion_gate.failures
         );
+        for (sym, m) in &report.by_symbol {
+            println!(
+                "  Symbol {:<7}-> trades={} wr={} pf={} expR={} net=${} comm=${} swap=${}",
+                sym,
+                m.total_trades,
+                m.win_rate_pct,
+                m.profit_factor,
+                m.expectancy_r,
+                m.net_pnl_usd,
+                m.total_commission_usd,
+                m.total_swap_usd
+            );
+        }
+        for (dir, m) in &report.by_direction {
+            println!(
+                "  Dir    {:<7}-> trades={} wr={} pf={} expR={} net=${} swap=${}",
+                dir,
+                m.total_trades,
+                m.win_rate_pct,
+                m.profit_factor,
+                m.expectancy_r,
+                m.net_pnl_usd,
+                m.total_swap_usd
+            );
+        }
     }
 }
 
@@ -173,6 +199,8 @@ fn parse_flag_args(args: &[String]) -> ParsedCli {
     let mut tz = String::from("Europe/Athens");
     let mut data_dir = String::from("data/raw");
     let mut tf_label = String::from("M15");
+    let mut start_year: Option<i32> = None;
+    let mut end_year: Option<i32> = None;
     let mut walk_forward = false;
     let mut mc_sims: Option<usize> = None;
     let mut research_no_halt = false;
@@ -204,6 +232,14 @@ fn parse_flag_args(args: &[String]) -> ParsedCli {
             }
             "--tf" if i + 1 < args.len() => {
                 tf_label = args[i + 1].to_ascii_uppercase();
+                i += 2;
+            }
+            "--start-year" if i + 1 < args.len() => {
+                start_year = args[i + 1].parse::<i32>().ok();
+                i += 2;
+            }
+            "--end-year" if i + 1 < args.len() => {
+                end_year = args[i + 1].parse::<i32>().ok();
                 i += 2;
             }
             "--walk-forward" => {
@@ -240,15 +276,38 @@ fn parse_flag_args(args: &[String]) -> ParsedCli {
     }
 
     let primary_tf = match tf_label.as_str() {
+        "H4" => Timeframe::H4,
         "H1" => Timeframe::H1,
         _ => Timeframe::M15,
     };
     let datasets = symbols
         .iter()
         .map(|sym| {
-            let ltf = Path::new(&data_dir).join(format!("{sym}_{}.csv", primary_tf.as_str()));
+            let ltf_file = if primary_tf == Timeframe::H4 {
+                format!("{sym}_H1.csv")
+            } else {
+                format!("{sym}_{}.csv", primary_tf.as_str())
+            };
+            let ltf = Path::new(&data_dir).join(ltf_file);
             let htf = Path::new(&data_dir).join(format!("{sym}_H1.csv"));
-            load_symbol_dataset_tf(sym, &ltf, &htf, &tz, primary_tf)
+            let mut ds = load_symbol_dataset_tf(sym, &ltf, &htf, &tz, primary_tf);
+            if let (Some(sy), Some(ey)) = (start_year, end_year) {
+                ds.ltf_bars.retain(|b| {
+                    let y = b.open_time_utc.year();
+                    y >= sy && y <= ey
+                });
+                ds.htf_bars.retain(|b| {
+                    let y = b.open_time_utc.year();
+                    y >= sy && y <= ey
+                });
+            } else if let Some(sy) = start_year {
+                ds.ltf_bars.retain(|b| b.open_time_utc.year() >= sy);
+                ds.htf_bars.retain(|b| b.open_time_utc.year() >= sy);
+            } else if let Some(ey) = end_year {
+                ds.ltf_bars.retain(|b| b.open_time_utc.year() <= ey);
+                ds.htf_bars.retain(|b| b.open_time_utc.year() <= ey);
+            }
+            ds
         })
         .collect();
 
@@ -257,10 +316,17 @@ fn parse_flag_args(args: &[String]) -> ParsedCli {
         ..BacktestOptions::default()
     };
     let wf_cfg = if walk_forward {
-        Some(WalkForwardConfig {
-            train_bars: 20_000,
-            purge_bars: 96,
-            test_bars: 10_000,
+        Some(match primary_tf {
+            Timeframe::H4 => WalkForwardConfig {
+                train_bars: 6_000,
+                purge_bars: 24,
+                test_bars: 3_000,
+            },
+            _ => WalkForwardConfig {
+                train_bars: 20_000,
+                purge_bars: 96,
+                test_bars: 10_000,
+            },
         })
     } else {
         None
@@ -299,14 +365,28 @@ fn load_symbol_dataset_tf(
             std::process::exit(1);
         }
     };
-    let ltf_bars = match load_bars_from_csv_file(ltf_path, symbol, primary_tf, server_tz) {
-        Ok(b) => b,
-        Err(err) => {
-            eprintln!("failed to load LTF bars '{}': {err}", ltf_path.display());
-            std::process::exit(1);
+    let ltf_bars = if primary_tf == Timeframe::H4 {
+        let h1 = match load_bars_from_csv_file(ltf_path, symbol, Timeframe::H1, server_tz) {
+            Ok(b) => b,
+            Err(err) => {
+                eprintln!(
+                    "failed to load H1 bars for H4 resample '{}': {err}",
+                    ltf_path.display()
+                );
+                std::process::exit(1);
+            }
+        };
+        resample_h1_to_h4(&h1)
+    } else {
+        match load_bars_from_csv_file(ltf_path, symbol, primary_tf, server_tz) {
+            Ok(b) => b,
+            Err(err) => {
+                eprintln!("failed to load LTF bars '{}': {err}", ltf_path.display());
+                std::process::exit(1);
+            }
         }
     };
-    let htf_bars = if primary_tf == Timeframe::H1 {
+    let htf_bars = if primary_tf == Timeframe::H1 || primary_tf == Timeframe::H4 {
         ltf_bars.clone()
     } else {
         match load_bars_from_csv_file(htf_path, symbol, Timeframe::H1, server_tz) {

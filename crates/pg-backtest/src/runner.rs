@@ -1,11 +1,13 @@
 //! High-level reusable backtest, walk-forward, Monte Carlo, and promotion-gate runner
 //! shared by the `pg-backtest` CLI, `pg-server` Quant Lab API, and `pg-mcp`.
 
-use pg_core::{InstrumentConfig, PropFirmProfile};
+use std::collections::BTreeMap;
+
+use pg_core::{Direction, InstrumentConfig, PropFirmProfile};
 use pg_data::UtcBar;
 use pg_strategy::{
     AsianSweepStrategy, DonchianTrendStrategy, LondonOrbTrendStrategy, LondonPullbackStrategy,
-    MeanReversionBbStrategy, Strategy, SwingEmaPullbackStrategy,
+    MeanReversionBbStrategy, Strategy, SwingEmaPullbackStrategy, TsmomStrategy,
 };
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -59,6 +61,12 @@ pub struct StrategyEvaluationReport {
     pub monte_carlo: Option<MonteCarloResult>,
     /// Hard `DEMO_APPROVED` promotion gate outcome.
     pub promotion_gate: PromotionGateOutcome,
+    /// Per-symbol baseline metrics breakdown.
+    #[serde(default)]
+    pub by_symbol: BTreeMap<String, BacktestMetrics>,
+    /// Long-only vs Short-only baseline metrics breakdown.
+    #[serde(default)]
+    pub by_direction: BTreeMap<String, BacktestMetrics>,
 }
 
 /// Supported built-in strategy factory shared across CLI, server, and MCP.
@@ -68,9 +76,12 @@ pub fn build_builtin_strategy(strategy_id: &str) -> Option<Box<dyn Strategy>> {
         "london_pullback" => Some(Box::new(LondonPullbackStrategy::default())),
         "asian_sweep" => Some(Box::new(AsianSweepStrategy::default())),
         "donchian_trend" => Some(Box::new(DonchianTrendStrategy::default())),
+        "donchian_uncapped" => Some(Box::new(DonchianTrendStrategy::uncapped())),
+        "donchian_quality" => Some(Box::new(DonchianTrendStrategy::quality_breakout())),
         "london_orb_trend" => Some(Box::new(LondonOrbTrendStrategy::default())),
         "mean_reversion_bb" => Some(Box::new(MeanReversionBbStrategy::default())),
         "swing_ema_pullback" => Some(Box::new(SwingEmaPullbackStrategy::default())),
+        "tsmom_h4" => Some(Box::new(TsmomStrategy::default())),
         _ => None,
     }
 }
@@ -100,6 +111,10 @@ pub const BUILTIN_STRATEGIES: &[(&str, &str)] = &[
     (
         "swing_ema_pullback",
         "Macro H1 EMA50/200 Pullback + RSI Dip Reclaim (wide SL, 12-bar cooldown)",
+    ),
+    (
+        "tsmom_h4",
+        "Time-Series Momentum (20-day return sign + EMA60 + Chandelier trail, H4)",
     ),
 ];
 
@@ -210,6 +225,31 @@ pub fn run_strategy_evaluation(
         max_portfolio_correlation: dec!(0.30),
     });
 
+    let mut sym_groups: BTreeMap<String, Vec<TradeRecord>> = BTreeMap::new();
+    let mut dir_groups: BTreeMap<String, Vec<TradeRecord>> = BTreeMap::new();
+    for tr in &base_res.trades {
+        sym_groups
+            .entry(tr.symbol.clone())
+            .or_default()
+            .push(tr.clone());
+        let d_key = match tr.direction {
+            Direction::Long => "long",
+            Direction::Short => "short",
+        };
+        dir_groups
+            .entry(d_key.to_owned())
+            .or_default()
+            .push(tr.clone());
+    }
+    let by_symbol = sym_groups
+        .into_iter()
+        .map(|(k, ts)| (k, compute_metrics(&ts, Decimal::ZERO)))
+        .collect();
+    let by_direction = dir_groups
+        .into_iter()
+        .map(|(k, ts)| (k, compute_metrics(&ts, Decimal::ZERO)))
+        .collect();
+
     Ok(StrategyEvaluationReport {
         strategy_id: strategy_id.to_owned(),
         symbols: datasets
@@ -227,6 +267,8 @@ pub fn run_strategy_evaluation(
         walk_forward_folds: wf_folds_count,
         monte_carlo: mc_result,
         promotion_gate,
+        by_symbol,
+        by_direction,
     })
 }
 
