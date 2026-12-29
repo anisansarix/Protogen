@@ -1,0 +1,53 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/pg-core",
+    "crates/pg-compliance",
+    "crates/pg-risk",
+    "crates/pg-data",
+    "crates/pg-strategy",
+    "crates/pg-backtest",
+    "crates/pg-mt5-bridge",
+    "crates/pg-engine",
+    "crates/pg-server",
+    "crates/pg-mcp",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.78"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = { version = "0.10", features = ["serde"] }
+proptest = "1"
+rust_decimal = { version = "1.36", features = ["serde"] }
+rust_decimal_macros = "1.36"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+toml = "0.8"
+
+pg-core = { path = "crates/pg-core" }
+pg-compliance = { path = "crates/pg-compliance" }
+pg-risk = { path = "crates/pg-risk" }
+pg-data = { path = "crates/pg-data" }
+pg-strategy = { path = "crates/pg-strategy" }
+pg-mt5-bridge = { path = "crates/pg-mt5-bridge" }
+pg-backtest = { path = "crates/pg-backtest" }
+pg-engine = { path = "crates/pg-engine" }
+pg-mcp = { path = "crates/pg-mcp" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+float_arithmetic = "deny"

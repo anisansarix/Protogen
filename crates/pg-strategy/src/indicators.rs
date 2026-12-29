@@ -1,0 +1,104 @@
+//! Exact `rust_decimal` technical indicator helpers (zero floating-point math).
+
+use pg_core::decimal::{checked_add, checked_div, checked_mul, checked_sub};
+use pg_data::UtcBar;
+use rust_decimal::Decimal;
+use rust_decimal_macros::dec;
+
+/// Simple moving average of the last `period` closing prices.
+#[must_use]
+pub fn sma(bars: &[UtcBar], period: usize) -> Option<Decimal> {
+    if period == 0 || bars.len() < period {
+        return None;
+    }
+    let slice = &bars[bars.len() - period..];
+    let mut sum = Decimal::ZERO;
+    for bar in slice {
+        sum = checked_add(sum, bar.close, "sma_sum").ok()?;
+    }
+    checked_div(sum, Decimal::from(period), "sma_div").ok()
+}
+
+/// Exponential moving average over closing prices (`k = 2 / (period + 1)`).
+#[must_use]
+pub fn ema(bars: &[UtcBar], period: usize) -> Option<Decimal> {
+    if period == 0 || bars.len() < period {
+        return None;
+    }
+    let seed = sma(&bars[..period], period)?;
+    let denom = Decimal::from(period + 1);
+    let k = checked_div(dec!(2), denom, "ema_k").ok()?;
+    let one_minus_k = checked_sub(Decimal::ONE, k, "ema_1_minus_k").ok()?;
+
+    let mut current = seed;
+    for bar in &bars[period..] {
+        let term1 = checked_mul(bar.close, k, "ema_term1").ok()?;
+        let term2 = checked_mul(current, one_minus_k, "ema_term2").ok()?;
+        current = checked_add(term1, term2, "ema_update").ok()?;
+    }
+    Some(current)
+}
+
+/// Simple Average True Range (ATR) over the last `period` completed bars.
+///
+/// Requires `bars.len() >= period + 1` so every True Range uses a valid prior close.
+#[must_use]
+pub fn atr(bars: &[UtcBar], period: usize) -> Option<Decimal> {
+    if period == 0 || bars.len() < period + 1 {
+        return None;
+    }
+    let start = bars.len() - period;
+    let mut tr_sum = Decimal::ZERO;
+    for i in start..bars.len() {
+        let prev_close = bars[i - 1].close;
+        let curr = &bars[i];
+        let hl = checked_sub(curr.high, curr.low, "tr_hl").ok()?;
+        let hc = checked_sub(curr.high, prev_close, "tr_hc").ok()?.abs();
+        let lc = checked_sub(curr.low, prev_close, "tr_lc").ok()?.abs();
+        let tr = hl.max(hc).max(lc);
+        tr_sum = checked_add(tr_sum, tr, "tr_sum").ok()?;
+    }
+    checked_div(tr_sum, Decimal::from(period), "atr_div").ok()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use chrono::{Duration, TimeZone, Utc};
+    use pg_data::Timeframe;
+    use rust_decimal_macros::dec;
+
+    use super::*;
+
+    fn mk_series(closes: &[Decimal]) -> Vec<UtcBar> {
+        let t0 = Utc.with_ymd_and_hms(2026, 6, 15, 0, 0, 0).unwrap();
+        closes
+            .iter()
+            .enumerate()
+            .map(|(i, &c)| {
+                UtcBar::new(
+                    "EURUSD".to_owned(),
+                    Timeframe::M15,
+                    t0 + Duration::minutes(15 * i as i64),
+                    c,
+                    c + dec!(0.0010),
+                    c - dec!(0.0010),
+                    c,
+                    100,
+                    4,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn computes_exact_sma_ema_and_atr() {
+        let closes = [dec!(1.0), dec!(2.0), dec!(3.0), dec!(4.0), dec!(5.0)];
+        let bars = mk_series(&closes);
+
+        assert_eq!(sma(&bars, 5), Some(dec!(3.0)));
+        assert_eq!(sma(&bars, 6), None);
+        assert!(ema(&bars, 3).unwrap() > dec!(3.0));
+        assert!(atr(&bars, 3).unwrap() > dec!(0.0));
+    }
+}

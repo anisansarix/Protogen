@@ -1,0 +1,45 @@
+# ProtoGen Prop-Firm Profile: FundingPips Zero ($25K Instant Funding)
+# Always verify live firm terms/FAQ before deploying real capital.
+# All decimal fields are encoded as strings to avoid floating-point rounding.
+
+id = "fundingpips_zero_25k"
+name = "FundingPips Zero $25K"
+firm = "FundingPips"
+program_type = "instant"
+account_currency = "USD"
+initial_balance = "25000.00"
+
+# Daily reset occurs at 00:00 UTC+3. POSIX Etc/GMT-3 is fixed UTC+3 (no DST).
+reset_timezone = "Etc/GMT-3"
+
+# Daily loss limit (floating + closed equity vs. start-of-day equity/balance)
+daily_loss_limit_pct = "0.0300"
+daily_loss_half_risk_pct = "0.0120"
+daily_loss_entry_halt_pct = "0.0200"
+daily_loss_flatten_pct = "0.0260"
+
+# Overall trailing drawdown (locks permanently at initial_balance once profit >= 5%)
+max_overall_loss_pct = "0.0500"
+overall_dd_half_risk_pct = "0.0250"
+overall_dd_entry_halt_pct = "0.0400"
+trailing_lock_at_initial = true
+
+# Consistency rule & dynamic Daily Profit Lock
+# At 6% payout target ($1,500), 15% max best-day share caps a single day at $225 (0.90%).
+max_day_share_pct = "0.1500"
+target_payout_profit_pct = "0.0600"
+daily_profit_lock_enabled = true
+
+# Qualifying profitable days per payout cycle
+min_qualifying_days = 7
+min_day_profit_pct = "0.0025"
+
+# Currency-aware high-impact news blackout window (minutes before & after event)
+news_buffer_minutes = 10
+
+# Portfolio risk caps (DD-budgeted; leverage is only for margin efficiency)
+default_risk_per_trade_pct = "0.0025"
+max_risk_per_trade_pct = "0.0035"
+max_currency_exposure_pct = "0.0060"
+max_total_open_risk_pct = "0.0100"
+max_open_positions = 3

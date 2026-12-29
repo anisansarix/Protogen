@@ -1,0 +1,30 @@
+# Rust build artifacts
+/target/
+
+# Node / UI artifacts
+/ui/node_modules/
+/ui/dist/
+
+# Local runtime state & databases (never commit)
+/data/
+/ops/
+*.db
+*.db-wal
+*.db-shm
+*.duckdb
+*.duckdb.wal
+*.parquet
+
+# Secrets & environment
+.env
+.env.*
+!.env.example
+
+# MQL5 compiled outputs
+*.ex5
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
