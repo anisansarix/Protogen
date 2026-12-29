@@ -1,7 +1,7 @@
-//! Consistency cap (15% max best-day share), Daily Profit Lock, and qualifying-day math.
+//! Consistency cap, Daily Profit Lock, qualifying-day, and funded payout eligibility math.
 
-use pg_core::decimal::{checked_div, checked_mul, checked_sub, round_money};
-use pg_core::PropFirmProfile;
+use pg_core::decimal::{checked_add, checked_div, checked_mul, checked_sub, round_money};
+use pg_core::{ConsistencyRule, PropFirmProfile};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -15,9 +15,9 @@ pub struct ConsistencySnapshot {
     pub total_profit_usd: Decimal,
     /// Best single trading day profit recorded in this payout window (`>= 0`).
     pub best_day_profit_usd: Decimal,
-    /// Best day share of positive total profit (`0` when total profit `<= 0`).
+    /// Best day share of positive total/cycle profit (`0` when disabled or profit `<= 0`).
     pub best_day_share_pct: Decimal,
-    /// Target payout denominator profit (`max(target_payout_profit, total_profit)`).
+    /// Target payout denominator profit (`max(target_payout_profit, total_or_cycle_profit)`).
     pub effective_target_profit_usd: Decimal,
     /// Maximum allowed single-day profit without exceeding `max_day_share_pct`.
     pub daily_profit_cap_usd: Decimal,
@@ -31,15 +31,46 @@ pub struct ConsistencySnapshot {
     pub qualifying_days: u32,
     /// Minimum qualifying days required by the firm profile.
     pub required_qualifying_days: u32,
-    /// Minimum profit USD required for a day to qualify (`>= 0.25%` on FundingPips Zero).
+    /// Minimum profit USD required for a day to qualify (`>= 0.25%` on FundingPips Zero; `$150` on LucidFlex).
     pub min_day_profit_usd: Decimal,
     /// Additional profit needed so `best_day / total_profit <= max_day_share_pct`.
     pub additional_profit_for_consistency_usd: Decimal,
-    /// Whether all payout conditions (profit > 0, qualifying days, consistency) are satisfied.
+    /// Whether all payout conditions (profit > 0, buffer, qualifying/cycle days, consistency) are satisfied.
     pub is_payout_eligible: bool,
+
+    /// Whether a consistency cap is active on this profile.
+    #[serde(default)]
+    pub consistency_enabled: bool,
+    /// Account-lifetime best-day share of total positive profit (always reported alongside cycle share).
+    #[serde(default)]
+    pub lifetime_best_day_share_pct: Decimal,
+    /// Whether the required payout balance buffer has been met.
+    #[serde(default)]
+    pub payout_buffer_met: bool,
+    /// Trading days elapsed in the current payout cycle.
+    #[serde(default)]
+    pub cycle_days_elapsed: u32,
+    /// Net profit accumulated in the current payout cycle.
+    #[serde(default)]
+    pub cycle_profit_usd: Decimal,
+    /// Exact withdrawable payout amount after buffer, profit share, and payout cap.
+    #[serde(default)]
+    pub withdrawable_payout_usd: Decimal,
+    /// Number of payout requests already recorded on this account.
+    #[serde(default)]
+    pub payout_count: u32,
+    /// Whether the evaluation profit target has been reached.
+    #[serde(default)]
+    pub eval_passed: bool,
+    /// Days remaining until 30-day inactivity deletion, or `None` when disabled.
+    #[serde(default)]
+    pub days_until_inactivity_deletion: Option<i64>,
 }
 
-/// Evaluates consistency, Daily Profit Lock, and qualifying-day progress from the
+/// Alias highlighting [`ConsistencySnapshot`]'s role as the unified payout-eligibility view.
+pub type PayoutSnapshot = ConsistencySnapshot;
+
+/// Evaluates consistency, Daily Profit Lock, qualifying days, and payout eligibility from the
 /// single authoritative [`AccountComplianceState`].
 pub fn evaluate_consistency(
     profile: &PropFirmProfile,
@@ -49,7 +80,7 @@ pub fn evaluate_consistency(
     let total_profit_usd = round_money(state.total_profit(profile, current_equity)?);
     let today_profit_usd = round_money(state.current_day_pnl());
 
-    let best_day_profit_usd = round_money(
+    let lifetime_best_day_usd = round_money(
         state
             .daily_pnl_by_date
             .values()
@@ -57,69 +88,181 @@ pub fn evaluate_consistency(
             .fold(Decimal::ZERO, Decimal::max)
             .max(today_profit_usd),
     );
-
-    let best_day_share_pct = if total_profit_usd > Decimal::ZERO {
-        checked_div(best_day_profit_usd, total_profit_usd, "best_day_share_pct")?
-    } else {
-        Decimal::ZERO
-    };
-
-    let target_payout_usd = checked_mul(
-        profile.initial_balance,
-        profile.target_payout_profit_pct,
-        "target_payout_usd",
-    )?;
-    let effective_target_profit_usd = round_money(total_profit_usd.max(target_payout_usd));
-    let daily_profit_cap_usd = round_money(checked_mul(
-        effective_target_profit_usd,
-        profile.max_day_share_pct,
-        "daily_profit_cap_usd",
-    )?);
-
-    let remaining_daily_profit_room_usd = round_money(
-        checked_sub(daily_profit_cap_usd, today_profit_usd, "remaining_day_room")?
-            .max(Decimal::ZERO),
-    );
-
-    let daily_profit_locked = profile.daily_profit_lock_enabled
-        && (state.daily_profit_locked || today_profit_usd >= daily_profit_cap_usd);
-
-    let min_day_profit_usd = round_money(checked_mul(
-        profile.initial_balance,
-        profile.min_day_profit_pct,
-        "min_day_profit_usd",
-    )?);
-
-    let qualifying_days = u32::try_from(
-        state
-            .daily_pnl_by_date
-            .values()
-            .filter(|&&pnl| pnl >= min_day_profit_usd)
-            .count(),
-    )
-    .unwrap_or(u32::MAX);
-
-    let required_total_for_best_day = if best_day_profit_usd > Decimal::ZERO {
+    let lifetime_best_day_share_pct = if total_profit_usd > Decimal::ZERO {
         checked_div(
-            best_day_profit_usd,
-            profile.max_day_share_pct,
-            "required_total_for_best_day",
+            lifetime_best_day_usd,
+            total_profit_usd,
+            "lifetime_best_day_share_pct",
         )?
     } else {
         Decimal::ZERO
     };
-    let additional_profit_for_consistency_usd = round_money(
-        checked_sub(
-            required_total_for_best_day,
-            total_profit_usd,
-            "additional_profit_for_consistency",
-        )?
-        .max(Decimal::ZERO),
-    );
+
+    let mut cycle_daily_sum = Decimal::ZERO;
+    for &pnl in state.cycle_daily_pnl.values() {
+        cycle_daily_sum = checked_add(cycle_daily_sum, pnl, "cycle_daily_sum")?;
+    }
+    let effective_cycle_profit_usd = round_money(if !state.cycle_profit_usd.is_zero() {
+        state.cycle_profit_usd
+    } else {
+        cycle_daily_sum
+    });
+    let cycle_days_elapsed = u32::try_from(state.cycle_daily_pnl.len()).unwrap_or(u32::MAX);
+
+    let uses_cycle_basis = profile
+        .payout_rule
+        .as_ref()
+        .and_then(|pr| pr.cycle_days)
+        .is_some();
+
+    let best_day_profit_usd = if uses_cycle_basis {
+        round_money(
+            state
+                .cycle_daily_pnl
+                .values()
+                .copied()
+                .fold(Decimal::ZERO, Decimal::max),
+        )
+    } else {
+        lifetime_best_day_usd
+    };
+
+    let basis_profit_usd = if uses_cycle_basis {
+        effective_cycle_profit_usd
+    } else {
+        total_profit_usd
+    };
+
+    let (
+        consistency_enabled,
+        best_day_share_pct,
+        effective_target_profit_usd,
+        daily_profit_cap_usd,
+        remaining_daily_profit_room_usd,
+        daily_profit_locked,
+        additional_profit_for_consistency_usd,
+        consistency_ok,
+    ) = match profile.effective_consistency_rule() {
+        ConsistencyRule::None => (
+            false,
+            Decimal::ZERO,
+            Decimal::ZERO,
+            Decimal::ZERO,
+            Decimal::ZERO,
+            false,
+            Decimal::ZERO,
+            true,
+        ),
+        ConsistencyRule::MaxDayShare {
+            max_day_share_pct,
+            target_profit_usd,
+        } => {
+            let share = if basis_profit_usd > Decimal::ZERO {
+                checked_div(best_day_profit_usd, basis_profit_usd, "best_day_share_pct")?
+            } else {
+                Decimal::ZERO
+            };
+            let eff_target = round_money(basis_profit_usd.max(target_profit_usd));
+            let cap = round_money(checked_mul(
+                eff_target,
+                max_day_share_pct,
+                "daily_profit_cap_usd",
+            )?);
+            let room = round_money(
+                checked_sub(cap, today_profit_usd, "remaining_day_room")?.max(Decimal::ZERO),
+            );
+            let locked = profile.daily_profit_lock_enabled
+                && (state.daily_profit_locked || today_profit_usd >= cap);
+            let required_total = if best_day_profit_usd > Decimal::ZERO {
+                checked_div(
+                    best_day_profit_usd,
+                    max_day_share_pct,
+                    "required_total_for_best_day",
+                )?
+            } else {
+                Decimal::ZERO
+            };
+            let additional = round_money(
+                checked_sub(
+                    required_total,
+                    basis_profit_usd,
+                    "additional_profit_for_consistency",
+                )?
+                .max(Decimal::ZERO),
+            );
+            (
+                true,
+                share,
+                eff_target,
+                cap,
+                room,
+                locked,
+                additional,
+                share <= max_day_share_pct,
+            )
+        }
+    };
+
+    let (required_qualifying_days, min_day_profit_usd) = if let Some(pr) = &profile.payout_rule {
+        (pr.min_winning_days, round_money(pr.min_winning_day_usd))
+    } else {
+        (
+            profile.min_qualifying_days,
+            round_money(checked_mul(
+                profile.initial_balance,
+                profile.min_day_profit_pct,
+                "min_day_profit_usd",
+            )?),
+        )
+    };
+
+    let qualifying_days = if required_qualifying_days == 0 && min_day_profit_usd.is_zero() {
+        0
+    } else {
+        u32::try_from(
+            state
+                .daily_pnl_by_date
+                .values()
+                .filter(|&&pnl| pnl >= min_day_profit_usd)
+                .count(),
+        )
+        .unwrap_or(u32::MAX)
+    };
+
+    let (payout_buffer_met, withdrawable_payout_usd, cycle_ok) =
+        if let Some(pr) = &profile.payout_rule {
+            let buffer_met = total_profit_usd >= pr.payout_buffer_usd;
+            let excess = checked_sub(total_profit_usd, pr.payout_buffer_usd, "payout_excess")?
+                .max(Decimal::ZERO);
+            let raw_withdrawable = checked_mul(excess, pr.payout_share_pct, "raw_withdrawable")?;
+            let max_cap = if state.payout_count == 0 {
+                pr.max_payout_first_usd
+            } else {
+                pr.max_payout_subsequent_usd
+            };
+            let withdrawable = round_money(raw_withdrawable.min(max_cap));
+            let days_ok = pr.cycle_days.map_or(true, |req| cycle_days_elapsed >= req);
+            let profit_ok = pr
+                .cycle_profit_target_usd
+                .map_or(true, |req| effective_cycle_profit_usd >= req);
+            (buffer_met, withdrawable, days_ok && profit_ok)
+        } else {
+            (
+                total_profit_usd > Decimal::ZERO,
+                round_money(total_profit_usd.max(Decimal::ZERO)),
+                true,
+            )
+        };
 
     let is_payout_eligible = total_profit_usd > Decimal::ZERO
-        && qualifying_days >= profile.min_qualifying_days
-        && best_day_share_pct <= profile.max_day_share_pct;
+        && payout_buffer_met
+        && qualifying_days >= required_qualifying_days
+        && cycle_ok
+        && consistency_ok
+        && withdrawable_payout_usd > Decimal::ZERO;
+
+    let days_until_inactivity_deletion =
+        state.days_until_inactivity_deletion(profile, state.last_trade_date);
 
     Ok(ConsistencySnapshot {
         total_profit_usd,
@@ -131,10 +274,19 @@ pub fn evaluate_consistency(
         remaining_daily_profit_room_usd,
         daily_profit_locked,
         qualifying_days,
-        required_qualifying_days: profile.min_qualifying_days,
+        required_qualifying_days,
         min_day_profit_usd,
         additional_profit_for_consistency_usd,
         is_payout_eligible,
+        consistency_enabled,
+        lifetime_best_day_share_pct,
+        payout_buffer_met,
+        cycle_days_elapsed,
+        cycle_profit_usd: effective_cycle_profit_usd,
+        withdrawable_payout_usd,
+        payout_count: state.payout_count,
+        eval_passed: state.eval_passed,
+        days_until_inactivity_deletion,
     })
 }
 
