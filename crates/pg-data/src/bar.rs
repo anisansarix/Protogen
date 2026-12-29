@@ -1,7 +1,7 @@
 //! Canonical UTC OHLC bar types and lookahead-safe close checks.
 
-use chrono::{DateTime, Duration, Utc};
-use pg_core::{trading_session_at, TradingSession};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
+use pg_core::{cme_session_at, cme_trading_date, trading_session_at, CmeSession, TradingSession};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -150,6 +150,18 @@ impl UtcBar {
     pub fn is_closed_at(&self, now_utc: DateTime<Utc>) -> bool {
         now_utc >= self.close_time_utc()
     }
+
+    /// Classifies `open_time_utc` into a DST-aware CME Globex / Lucid session in `America/New_York`.
+    #[must_use]
+    pub fn cme_session(&self) -> CmeSession {
+        cme_session_at(self.open_time_utc)
+    }
+
+    /// Returns the CME trading date for `open_time_utc` (rolling to next day at `18:00 ET`).
+    #[must_use]
+    pub fn cme_trading_date(&self) -> NaiveDate {
+        cme_trading_date(self.open_time_utc)
+    }
 }
 
 #[cfg(test)]
@@ -179,5 +191,27 @@ mod tests {
         let close = Utc.with_ymd_and_hms(2026, 6, 15, 9, 0, 0).unwrap();
         assert!(!h1.is_closed_at(mid));
         assert!(h1.is_closed_at(close));
+    }
+
+    #[test]
+    fn bar_exposes_cme_session_and_trading_date() {
+        // Sunday 2026-06-14 22:00 UTC == 18:00 EDT -> Globex open for Monday 2026-06-15.
+        let sun_open = Utc.with_ymd_and_hms(2026, 6, 14, 22, 0, 0).unwrap();
+        let bar = UtcBar::new(
+            "MES".to_owned(),
+            Timeframe::M5,
+            sun_open,
+            dec!(5500.00),
+            dec!(5501.00),
+            dec!(5499.75),
+            dec!(5500.50),
+            100,
+            0,
+        );
+        assert_eq!(bar.cme_session(), CmeSession::Globex);
+        assert_eq!(
+            bar.cme_trading_date(),
+            NaiveDate::from_ymd_opt(2026, 6, 15).unwrap()
+        );
     }
 }
