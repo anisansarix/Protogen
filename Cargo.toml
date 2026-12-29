@@ -8,6 +8,7 @@ members = [
     "crates/pg-strategy",
     "crates/pg-backtest",
     "crates/pg-mt5-bridge",
+    "crates/pg-nt8-bridge",
     "crates/pg-engine",
     "crates/pg-server",
     "crates/pg-mcp",
@@ -39,6 +40,7 @@ pg-risk = { path = "crates/pg-risk" }
 pg-data = { path = "crates/pg-data" }
 pg-strategy = { path = "crates/pg-strategy" }
 pg-mt5-bridge = { path = "crates/pg-mt5-bridge" }
+pg-nt8-bridge = { path = "crates/pg-nt8-bridge" }
 pg-backtest = { path = "crates/pg-backtest" }
 pg-engine = { path = "crates/pg-engine" }
 pg-mcp = { path = "crates/pg-mcp" }
