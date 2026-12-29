@@ -19,6 +19,15 @@ pub enum ComplianceError {
         reason: String,
     },
 
+    /// Invalid payout request amount or state transition.
+    #[error("invalid payout request for account '{account_id}': {reason}")]
+    InvalidPayoutRequest {
+        /// Account identifier.
+        account_id: String,
+        /// Validation failure explanation.
+        reason: String,
+    },
+
     /// News calendar persistence error.
     #[error("news calendar error: {0}")]
     NewsCalendar(String),

@@ -1,9 +1,10 @@
-//! Unified compliance evaluator combining daily DD, trailing-lock overall DD,
-//! consistency/Daily Profit Lock, and currency-aware news blackout checks.
+//! Unified compliance evaluator combining daily DD (hard breach or soft pause + LucidScale),
+//! intraday/EOD trailing-lock overall DD, consistency/Daily Profit Lock, session flat windows,
+//! anti-microscalping sticky latch, inactivity tracking, and optional currency-aware news gates.
 
 use chrono::{DateTime, Utc};
-use pg_core::decimal::{checked_div, checked_mul, checked_sub, round_money};
-use pg_core::{Currency, PropFirmProfile};
+use pg_core::decimal::{checked_div, checked_sub, round_money};
+use pg_core::{is_in_flat_window, seconds_until_cutoff, Currency, DailyLossKind, PropFirmProfile};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use serde::{Deserialize, Serialize};
@@ -23,9 +24,10 @@ pub enum ComplianceStatus {
     CautionHalfRisk,
     /// New entries paused because the consistency-safe Daily Profit Lock was hit.
     DailyProfitLocked,
-    /// New entries blocked by DD buffer halt or news blackout.
+    /// New entries blocked by DD buffer halt, soft DLL latch, flat window, eval pass,
+    /// microscalp latch, or news blackout.
     EntryHalted,
-    /// Daily loss exceeded emergency flatten buffer; flatten open positions.
+    /// Daily loss exceeded emergency flatten buffer, soft DLL tripped, or force-flat window active.
     EmergencyFlatten,
     /// Hard firm daily or overall loss limit breached.
     Breached,
@@ -47,31 +49,72 @@ pub struct ComplianceDecision {
     pub daily_loss_used_usd: Decimal,
     /// Daily loss currently used as a fraction of `sod_equity`.
     pub daily_loss_used_pct: Decimal,
-    /// Remaining daily loss buffer before firm breach (USD).
+    /// Remaining daily loss buffer before firm limit (USD).
     pub daily_loss_room_usd: Decimal,
 
     /// Active overall trailing/locked drawdown floor (USD).
     pub trailing_floor_usd: Decimal,
-    /// Whether trailing floor has locked permanently at `initial_balance`.
+    /// Whether trailing floor has locked permanently.
     pub trailing_locked: bool,
     /// Remaining overall DD buffer above `trailing_floor_usd` (USD).
     pub overall_dd_room_usd: Decimal,
-    /// Overall DD budget used relative to `max_overall_loss_pct` (USD, `>= 0`).
+    /// Overall DD budget used relative to `max_overall_loss_usd` (USD, `>= 0`).
     pub overall_dd_used_usd: Decimal,
     /// Overall DD budget used as a fraction of `initial_balance`.
     pub overall_dd_used_pct: Decimal,
 
-    /// Consistency, Daily Profit Lock, and qualifying-day details.
+    /// Consistency, Daily Profit Lock, and payout-eligibility details.
     pub consistency: ConsistencySnapshot,
     /// News blackout evaluation for the queried instrument pair.
     pub news_gate: NewsGate,
     /// Explicit machine/human-readable reasons blocking new entries.
     pub block_reasons: Vec<String>,
+
+    /// Effective daily loss limit in USD (handles fixed USD overrides and LucidScale DLL).
+    #[serde(default)]
+    pub active_daily_loss_limit_usd: Decimal,
+    /// Whether soft DLL pause has tripped for the current session.
+    #[serde(default)]
+    pub soft_dll_tripped: bool,
+    /// Whether `now_utc` falls inside the session entry-halt or closed window.
+    #[serde(default)]
+    pub in_entry_halt_window: bool,
+    /// Whether `now_utc` falls inside the session force-flat window.
+    #[serde(default)]
+    pub in_force_flat_window: bool,
+    /// Seconds remaining until the firm mandatory flat cutoff (`None` if no flat window).
+    #[serde(default)]
+    pub seconds_until_flat_cutoff: Option<i64>,
+    /// Account-lifetime net profit share from trades held `<= max_hold_seconds`.
+    #[serde(default)]
+    pub microscalp_profit_share_pct: Decimal,
+    /// Whether the sticky anti-microscalping entry halt is currently latched.
+    #[serde(default)]
+    pub microscalp_halt_latched: bool,
+    /// Fixed locked MLL floor in USD once permanently locked (`None` if unlocked).
+    #[serde(default)]
+    pub mll_locked_at_usd: Option<Decimal>,
+    /// Whether an evaluation account has reached its profit target.
+    #[serde(default)]
+    pub eval_passed: bool,
+    /// Calendar days remaining before 30-day inactivity deletion (`None` when disabled).
+    #[serde(default)]
+    pub days_until_inactivity_deletion: Option<i64>,
 }
 
 /// Evaluates all prop-firm rules for an account and optional target instrument legs.
 ///
-/// Updates `state` in memory (rollover, HWM, trailing lock, daily profit lock latch) —
+/// Precedence order:
+/// 1. `Breached`: `current_equity <= trailing_floor_usd`, OR (`HardBreach` daily loss hit).
+/// 2. `EmergencyFlatten`: (`SoftPause` daily loss hit — sets `soft_dll_tripped = true`, NEVER
+///    `Breached` while above `trailing_floor_usd`), daily flatten buffer hit, or force-flat window.
+/// 3. `EntryHalted` / `DailyProfitLocked`: `soft_dll_tripped`, `eval_passed`,
+///    `microscalp_halt_latched`, entry-halt/closed window, DD halt buffers, consistency daily lock,
+///    or (`news_blackout_enabled && news_blocked`).
+/// 4. `CautionHalfRisk`: DD caution thresholds exceeded (`risk_multiplier = 0.5`).
+/// 5. `Safe`: `risk_multiplier = 1.0`.
+///
+/// Updates `state` in memory (rollover, HWM, trailing lock, soft DLL latch, daily profit lock) —
 /// callers in live execution MUST persist `state` atomically to SQLite after calling.
 pub fn evaluate_compliance(
     profile: &PropFirmProfile,
@@ -85,12 +128,12 @@ pub fn evaluate_compliance(
     let _rolled = state.sync_equity(profile, current_balance, current_equity, now_utc)?;
 
     // Daily loss metrics (floating + closed vs. sod_equity).
-    let daily_limit_usd = checked_mul(
+    let active_daily_loss_limit_usd = state.active_daily_loss_limit_usd(profile)?;
+    let daily_floor_usd = checked_sub(
         state.sod_equity,
-        profile.daily_loss_limit_pct,
-        "daily_limit_usd",
+        active_daily_loss_limit_usd,
+        "daily_floor_usd",
     )?;
-    let daily_floor_usd = checked_sub(state.sod_equity, daily_limit_usd, "daily_floor_usd")?;
     let daily_loss_used_usd = round_money(
         checked_sub(state.sod_equity, current_equity, "daily_loss_used_usd")?.max(Decimal::ZERO),
     );
@@ -106,13 +149,9 @@ pub fn evaluate_compliance(
     )?);
 
     // Overall trailing/locked DD metrics.
-    // Once locked at initial_balance, room is measured strictly against the locked floor so
-    // profitable pullbacks above the floor do NOT falsely inflate DD used.
-    let max_overall_loss_usd = checked_mul(
-        profile.initial_balance,
-        profile.max_overall_loss_pct,
-        "max_overall_loss_usd",
-    )?;
+    // Once locked, room is measured strictly against the locked floor so profitable pullbacks
+    // above the floor do NOT falsely inflate DD used.
+    let max_overall_loss_usd = profile.effective_max_overall_loss_usd();
     let trailing_floor_usd = round_money(state.trailing_floor(profile)?);
     let overall_dd_room_usd = round_money(checked_sub(
         current_equity,
@@ -133,53 +172,107 @@ pub fn evaluate_compliance(
         "overall_dd_used_pct",
     )?;
 
-    // Consistency & Daily Profit Lock.
+    // Consistency, Daily Profit Lock & payout eligibility.
     let consistency = evaluate_consistency(profile, state, current_equity)?;
     if consistency.daily_profit_locked {
         state.lock_daily_profit();
     }
 
-    // Currency-aware news blackout gate.
-    let news_gate = match target_pair {
-        Some((base, quote)) => check_news_blackout(
-            base,
-            quote,
-            now_utc,
-            profile.news_buffer_minutes,
-            news_status,
-        ),
-        None => match news_status {
-            NewsCalendarStatus::Fresh { .. } => NewsGate::Clear,
-            NewsCalendarStatus::Stale { .. } | NewsCalendarStatus::Unavailable => {
-                NewsGate::BlockedUnknownCalendar
-            }
-        },
+    // Optional currency-aware news blackout gate (never blocks when disabled).
+    let news_gate = if !profile.news_blackout_enabled {
+        NewsGate::Clear
+    } else {
+        match target_pair {
+            Some((base, quote)) => check_news_blackout(
+                base,
+                quote,
+                now_utc,
+                profile.news_buffer_minutes,
+                news_status,
+            ),
+            None => match news_status {
+                NewsCalendarStatus::Fresh { .. } => NewsGate::Clear,
+                NewsCalendarStatus::Stale { .. } | NewsCalendarStatus::Unavailable => {
+                    NewsGate::BlockedUnknownCalendar
+                }
+            },
+        }
     };
+
+    // Session flat-window gate (DST-aware in configured timezone, e.g., America/New_York).
+    let (in_entry_halt_window, in_force_flat_window) = profile
+        .session_flat_window
+        .as_ref()
+        .map_or((false, false), |win| is_in_flat_window(now_utc, win));
+    let seconds_until_flat_cutoff = profile
+        .session_flat_window
+        .as_ref()
+        .and_then(|win| seconds_until_cutoff(now_utc, win));
+
+    let microscalp_profit_share_pct = state.microscalp_profit_share_pct();
+    let days_until_inactivity_deletion = consistency.days_until_inactivity_deletion;
 
     let mut block_reasons = Vec::new();
     let mut should_emergency_flatten = false;
     let mut status = ComplianceStatus::Safe;
     let mut risk_multiplier = Decimal::ONE;
 
-    let daily_breached = daily_loss_used_pct >= profile.daily_loss_limit_pct;
     let overall_breached = current_equity <= trailing_floor_usd;
+    let daily_hard_breached = profile.daily_loss_kind == DailyLossKind::HardBreach
+        && daily_loss_used_pct >= profile.daily_loss_limit_pct;
+    let soft_dll_hit = profile.daily_loss_kind == DailyLossKind::SoftPause
+        && daily_loss_used_usd >= active_daily_loss_limit_usd;
 
-    if daily_breached || overall_breached {
+    if overall_breached || daily_hard_breached {
         status = ComplianceStatus::Breached;
         risk_multiplier = Decimal::ZERO;
         should_emergency_flatten = true;
-        if daily_breached {
+        if daily_hard_breached {
             block_reasons.push("daily loss limit breached".to_owned());
         }
         if overall_breached {
             block_reasons.push("overall trailing drawdown breached".to_owned());
         }
-    } else if daily_loss_used_pct >= profile.daily_loss_flatten_pct {
+    } else if soft_dll_hit
+        || daily_loss_used_pct >= profile.daily_loss_flatten_pct
+        || in_force_flat_window
+    {
+        if soft_dll_hit {
+            state.soft_dll_tripped = true;
+            block_reasons.push("soft daily loss limit tripped (flatten & pause)".to_owned());
+        }
+        if daily_loss_used_pct >= profile.daily_loss_flatten_pct {
+            block_reasons.push("daily loss emergency flatten threshold reached".to_owned());
+        }
+        if in_force_flat_window {
+            block_reasons.push("session mandatory force-flat window active".to_owned());
+        }
         status = ComplianceStatus::EmergencyFlatten;
         risk_multiplier = Decimal::ZERO;
         should_emergency_flatten = true;
-        block_reasons.push("daily loss emergency flatten threshold reached".to_owned());
     } else {
+        if state.soft_dll_tripped {
+            status = ComplianceStatus::EntryHalted;
+            risk_multiplier = Decimal::ZERO;
+            block_reasons.push("soft daily loss limit tripped (paused until reopen)".to_owned());
+        }
+        if state.eval_passed {
+            status = ComplianceStatus::EntryHalted;
+            risk_multiplier = Decimal::ZERO;
+            block_reasons.push("evaluation profit target reached (awaiting promotion)".to_owned());
+        }
+        if state.microscalp_halt_latched {
+            status = ComplianceStatus::EntryHalted;
+            risk_multiplier = Decimal::ZERO;
+            block_reasons.push(
+                "anti-microscalping profit-share halt latched (human reset required)".to_owned(),
+            );
+        }
+        if in_entry_halt_window {
+            status = ComplianceStatus::EntryHalted;
+            risk_multiplier = Decimal::ZERO;
+            block_reasons.push("session flat/closed entry-halt window active".to_owned());
+        }
         if daily_loss_used_pct >= profile.daily_loss_entry_halt_pct {
             status = ComplianceStatus::EntryHalted;
             risk_multiplier = Decimal::ZERO;
@@ -195,7 +288,7 @@ pub fn evaluate_compliance(
                 status = ComplianceStatus::DailyProfitLocked;
             }
             risk_multiplier = Decimal::ZERO;
-            block_reasons.push("daily profit lock active (15% consistency guard)".to_owned());
+            block_reasons.push("daily profit lock active (consistency guard)".to_owned());
         }
         match &news_gate {
             NewsGate::Clear => {}
@@ -238,13 +331,23 @@ pub fn evaluate_compliance(
         daily_loss_used_pct,
         daily_loss_room_usd,
         trailing_floor_usd,
-        trailing_locked: state.trailing_locked,
+        trailing_locked: state.trailing_locked || state.mll_locked_at_usd.is_some(),
         overall_dd_room_usd,
         overall_dd_used_usd,
         overall_dd_used_pct,
         consistency,
         news_gate,
         block_reasons,
+        active_daily_loss_limit_usd,
+        soft_dll_tripped: state.soft_dll_tripped,
+        in_entry_halt_window,
+        in_force_flat_window,
+        seconds_until_flat_cutoff,
+        microscalp_profit_share_pct,
+        microscalp_halt_latched: state.microscalp_halt_latched,
+        mll_locked_at_usd: state.mll_locked_at_usd,
+        eval_passed: state.eval_passed,
+        days_until_inactivity_deletion,
     })
 }
 
