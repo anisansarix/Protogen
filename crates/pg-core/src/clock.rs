@@ -5,11 +5,14 @@
 
 use std::str::FromStr;
 
-use chrono::{DateTime, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc};
+use chrono::{
+    DateTime, Datelike, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc, Weekday,
+};
 use chrono_tz::{America, Asia, Europe, Tz};
 
 use crate::error::CoreError;
-use crate::types::TradingSession;
+use crate::prop_firm::SessionFlatWindow;
+use crate::types::{CmeSession, TradingSession};
 
 /// Parses an IANA timezone name (e.g., `"Etc/GMT-3"`, `"Europe/London"`, `"America/New_York"`).
 pub fn parse_tz(name: &str) -> Result<Tz, CoreError> {
@@ -77,6 +80,169 @@ pub fn trading_session_at(utc_now: DateTime<Utc>) -> TradingSession {
     }
 
     TradingSession::Rollover
+}
+
+/// Parses a strict `HH:MM` 24-hour local clock string.
+#[must_use]
+pub fn parse_hhmm(raw: &str) -> Option<(u32, u32)> {
+    let bytes = raw.as_bytes();
+    if bytes.len() != 5 || bytes[2] != b':' {
+        return None;
+    }
+    let h = raw[0..2].parse::<u32>().ok()?;
+    let m = raw[3..5].parse::<u32>().ok()?;
+    if h < 24 && m < 60 {
+        Some((h, m))
+    } else {
+        None
+    }
+}
+
+/// Classifies `utc_now` into a CME Globex / Lucid intraday session in `America/New_York`.
+///
+/// Precedence:
+/// 1. `WeekendClosed`: Fri `17:00` – Sun `18:00 ET`
+/// 2. `MaintenanceBreak`: Mon–Thu `17:00` – `18:00 ET`
+/// 3. `LucidFlatWindow`: Mon–Fri `16:40` – `17:00 ET`
+/// 4. `Rth`: Mon–Fri `09:30` – `16:00 ET`
+/// 5. `Globex`: all remaining open hours
+#[must_use]
+pub fn cme_session_at(utc_now: DateTime<Utc>) -> CmeSession {
+    let ny = utc_now.with_timezone(&America::New_York);
+    let mins = ny.hour() * 60 + ny.minute();
+    let wd = ny.weekday();
+
+    if wd == Weekday::Sat
+        || (wd == Weekday::Fri && mins >= 17 * 60)
+        || (wd == Weekday::Sun && mins < 18 * 60)
+    {
+        return CmeSession::WeekendClosed;
+    }
+    if matches!(
+        wd,
+        Weekday::Mon | Weekday::Tue | Weekday::Wed | Weekday::Thu
+    ) && (17 * 60..18 * 60).contains(&mins)
+    {
+        return CmeSession::MaintenanceBreak;
+    }
+    if matches!(
+        wd,
+        Weekday::Mon | Weekday::Tue | Weekday::Wed | Weekday::Thu | Weekday::Fri
+    ) {
+        if (16 * 60 + 40..17 * 60).contains(&mins) {
+            return CmeSession::LucidFlatWindow;
+        }
+        if (9 * 60 + 30..16 * 60).contains(&mins) {
+            return CmeSession::Rth;
+        }
+    }
+    CmeSession::Globex
+}
+
+/// Returns the CME trading date for `utc_now` in `America/New_York`.
+///
+/// Timestamps at or after `18:00:00 ET` roll to the next calendar date so Sunday `18:00 ET`
+/// Globex open belongs to Monday's trading day.
+#[must_use]
+pub fn cme_trading_date(utc_now: DateTime<Utc>) -> NaiveDate {
+    let ny = utc_now.with_timezone(&America::New_York);
+    let date = ny.date_naive();
+    if ny.hour() >= 18 {
+        date.succ_opt().unwrap_or(date)
+    } else {
+        date
+    }
+}
+
+/// Evaluates whether `utc_now` falls inside the configured `(entry_halt, force_flat)` window.
+///
+/// Fails closed `(true, false)` if the timezone or any `HH:MM` field cannot be parsed.
+#[must_use]
+pub fn is_in_flat_window(utc_now: DateTime<Utc>, win: &SessionFlatWindow) -> (bool, bool) {
+    let Ok(tz) = parse_tz(&win.timezone) else {
+        return (true, false);
+    };
+    let (Some((hh, hm)), Some((fh, fm)), Some((ch, cm)), Some((rh, rm))) = (
+        parse_hhmm(&win.entry_halt_local),
+        parse_hhmm(&win.force_flat_local),
+        parse_hhmm(&win.firm_cutoff_local),
+        parse_hhmm(&win.reopen_local),
+    ) else {
+        return (true, false);
+    };
+
+    let halt_mins = hh * 60 + hm;
+    let force_mins = fh * 60 + fm;
+    let cutoff_mins = ch * 60 + cm;
+    let reopen_mins = rh * 60 + rm;
+    let close_mins = (17 * 60_u32).max(cutoff_mins).min(reopen_mins);
+
+    let local = utc_now.with_timezone(&tz);
+    let mins = local.hour() * 60 + local.minute();
+    let wd = local.weekday();
+
+    if wd == Weekday::Sat
+        || (wd == Weekday::Fri && mins >= close_mins)
+        || (wd == Weekday::Sun && mins < reopen_mins)
+    {
+        return (true, false);
+    }
+    if wd == Weekday::Sun {
+        return (false, false);
+    }
+    if (halt_mins..force_mins).contains(&mins) {
+        return (true, false);
+    }
+    if (force_mins..close_mins).contains(&mins) {
+        return (true, true);
+    }
+    if (close_mins..reopen_mins).contains(&mins) {
+        return (true, false);
+    }
+    (false, false)
+}
+
+/// Returns seconds remaining until the next `firm_cutoff_local` on a trading day (`Mon..=Fri`).
+///
+/// Returns `Some(0)` when already between `firm_cutoff_local` and the daily session close.
+/// Returns `None` if `win.timezone` or `win.firm_cutoff_local` fails to parse.
+#[must_use]
+pub fn seconds_until_cutoff(utc_now: DateTime<Utc>, win: &SessionFlatWindow) -> Option<i64> {
+    let tz = parse_tz(&win.timezone).ok()?;
+    let (ch, cm) = parse_hhmm(&win.firm_cutoff_local)?;
+    let (rh, rm) = parse_hhmm(&win.reopen_local)?;
+
+    let cutoff_mins = ch * 60 + cm;
+    let reopen_mins = rh * 60 + rm;
+    let close_mins = (17 * 60_u32).max(cutoff_mins).min(reopen_mins);
+
+    let local = utc_now.with_timezone(&tz);
+    let mins = local.hour() * 60 + local.minute();
+    let wd = local.weekday();
+    let is_weekday = matches!(
+        wd,
+        Weekday::Mon | Weekday::Tue | Weekday::Wed | Weekday::Thu | Weekday::Fri
+    );
+
+    if is_weekday && (cutoff_mins..close_mins).contains(&mins) {
+        return Some(0);
+    }
+
+    let mut target_date = local.date_naive();
+    if is_weekday && mins >= close_mins {
+        target_date = target_date.succ_opt()?;
+    }
+    while matches!(target_date.weekday(), Weekday::Sat | Weekday::Sun) {
+        target_date = target_date.succ_opt()?;
+    }
+
+    let naive_cutoff = target_date.and_hms_opt(ch, cm, 0)?;
+    let cutoff_utc = tz
+        .from_local_datetime(&naive_cutoff)
+        .earliest()?
+        .with_timezone(&Utc);
+    let secs = (cutoff_utc - utc_now).num_seconds();
+    Some(secs.max(0))
 }
 
 #[cfg(test)]
@@ -161,5 +327,144 @@ mod tests {
         // 13:30 UTC in summer = 09:30 EDT -> NewYork open
         let summer_ny = Utc.with_ymd_and_hms(2026, 7, 15, 13, 30, 0).unwrap();
         assert_eq!(trading_session_at(summer_ny), TradingSession::NewYork);
+    }
+
+    fn lucid_window() -> SessionFlatWindow {
+        SessionFlatWindow {
+            timezone: "America/New_York".to_owned(),
+            entry_halt_local: "16:30".to_owned(),
+            force_flat_local: "16:40".to_owned(),
+            firm_cutoff_local: "16:45".to_owned(),
+            reopen_local: "18:00".to_owned(),
+            reopen_weekday_start: "Sun".to_owned(),
+            cutoff_weekday_end: "Fri".to_owned(),
+        }
+    }
+
+    #[test]
+    fn cme_clock_handles_spring_forward_dst_sunday_reopen() {
+        // 2026-03-08 US spring-forward (EST UTC-5 -> EDT UTC-4 at 02:00 local).
+        // Sunday 17:59 EDT == 21:59 UTC (closed, still Sunday date).
+        let before_reopen = Utc.with_ymd_and_hms(2026, 3, 8, 21, 59, 59).unwrap();
+        assert_eq!(cme_session_at(before_reopen), CmeSession::WeekendClosed);
+        assert_eq!(
+            cme_trading_date(before_reopen),
+            NaiveDate::from_ymd_opt(2026, 3, 8).unwrap()
+        );
+        assert_eq!(
+            is_in_flat_window(before_reopen, &lucid_window()),
+            (true, false)
+        );
+
+        // Sunday 18:00 EDT == 22:00 UTC (Globex open, Monday trading date).
+        let at_reopen = Utc.with_ymd_and_hms(2026, 3, 8, 22, 0, 0).unwrap();
+        assert_eq!(cme_session_at(at_reopen), CmeSession::Globex);
+        assert_eq!(
+            cme_trading_date(at_reopen),
+            NaiveDate::from_ymd_opt(2026, 3, 9).unwrap()
+        );
+        assert_eq!(
+            is_in_flat_window(at_reopen, &lucid_window()),
+            (false, false)
+        );
+
+        // Monday 16:45 EDT == 20:45 UTC -> 22h 45m after Sunday 18:00 EDT.
+        assert_eq!(
+            seconds_until_cutoff(at_reopen, &lucid_window()),
+            Some(22 * 3600 + 45 * 60)
+        );
+    }
+
+    #[test]
+    fn cme_clock_handles_fall_back_dst_sunday_reopen() {
+        // 2026-11-01 US fall-back (EDT UTC-4 -> EST UTC-5 at 02:00 local).
+        // Sunday 17:59 EST == 22:59 UTC (closed).
+        let before_reopen = Utc.with_ymd_and_hms(2026, 11, 1, 22, 59, 59).unwrap();
+        assert_eq!(cme_session_at(before_reopen), CmeSession::WeekendClosed);
+        assert_eq!(
+            cme_trading_date(before_reopen),
+            NaiveDate::from_ymd_opt(2026, 11, 1).unwrap()
+        );
+
+        // Sunday 18:00 EST == 23:00 UTC (Globex open, Monday trading date).
+        let at_reopen = Utc.with_ymd_and_hms(2026, 11, 1, 23, 0, 0).unwrap();
+        assert_eq!(cme_session_at(at_reopen), CmeSession::Globex);
+        assert_eq!(
+            cme_trading_date(at_reopen),
+            NaiveDate::from_ymd_opt(2026, 11, 2).unwrap()
+        );
+        assert_eq!(
+            is_in_flat_window(at_reopen, &lucid_window()),
+            (false, false)
+        );
+    }
+
+    #[test]
+    fn cme_clock_enforces_entry_halt_force_flat_cutoff_and_weekend() {
+        let win = lucid_window();
+        // Friday 2026-06-19 is EDT (UTC-4).
+        let rth = Utc.with_ymd_and_hms(2026, 6, 19, 13, 30, 0).unwrap(); // 09:30 EDT
+        assert_eq!(cme_session_at(rth), CmeSession::Rth);
+        assert_eq!(is_in_flat_window(rth, &win), (false, false));
+
+        let before_halt = Utc.with_ymd_and_hms(2026, 6, 19, 20, 29, 59).unwrap(); // 16:29:59 EDT
+        assert_eq!(cme_session_at(before_halt), CmeSession::Globex);
+        assert_eq!(is_in_flat_window(before_halt, &win), (false, false));
+
+        let at_halt = Utc.with_ymd_and_hms(2026, 6, 19, 20, 30, 0).unwrap(); // 16:30 EDT
+        assert_eq!(is_in_flat_window(at_halt, &win), (true, false));
+        assert_eq!(seconds_until_cutoff(at_halt, &win), Some(15 * 60));
+
+        let at_force = Utc.with_ymd_and_hms(2026, 6, 19, 20, 40, 0).unwrap(); // 16:40 EDT
+        assert_eq!(cme_session_at(at_force), CmeSession::LucidFlatWindow);
+        assert_eq!(is_in_flat_window(at_force, &win), (true, true));
+        assert_eq!(seconds_until_cutoff(at_force, &win), Some(5 * 60));
+
+        let at_cutoff = Utc.with_ymd_and_hms(2026, 6, 19, 20, 45, 0).unwrap(); // 16:45 EDT
+        assert_eq!(cme_session_at(at_cutoff), CmeSession::LucidFlatWindow);
+        assert_eq!(is_in_flat_window(at_cutoff, &win), (true, true));
+        assert_eq!(seconds_until_cutoff(at_cutoff, &win), Some(0));
+
+        let fri_close = Utc.with_ymd_and_hms(2026, 6, 19, 21, 0, 0).unwrap(); // 17:00 EDT
+        assert_eq!(cme_session_at(fri_close), CmeSession::WeekendClosed);
+        assert_eq!(is_in_flat_window(fri_close, &win), (true, false));
+
+        // Monday 2026-06-22 17:30 EDT == 21:30 UTC (MaintenanceBreak)
+        let maint = Utc.with_ymd_and_hms(2026, 6, 22, 21, 30, 0).unwrap();
+        assert_eq!(cme_session_at(maint), CmeSession::MaintenanceBreak);
+        assert_eq!(is_in_flat_window(maint, &win), (true, false));
+    }
+
+    #[test]
+    fn parse_hhmm_validates_strictly() {
+        assert_eq!(parse_hhmm("00:00"), Some((0, 0)));
+        assert_eq!(parse_hhmm("16:45"), Some((16, 45)));
+        assert_eq!(parse_hhmm("23:59"), Some((23, 59)));
+        assert_eq!(parse_hhmm("24:00"), None);
+        assert_eq!(parse_hhmm("16:60"), None);
+        assert_eq!(parse_hhmm("9:30"), None);
+        assert_eq!(parse_hhmm("16:45:00"), None);
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn prop_force_flat_always_implies_entry_halt_and_non_negative_cutoff(
+            day_offset in 0i64..400,
+            secs_in_day in 0i64..86400,
+        ) {
+            let base = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
+            let ts = base + chrono::Duration::days(day_offset) + chrono::Duration::seconds(secs_in_day);
+            let win = lucid_window();
+            let (halt, force) = is_in_flat_window(ts, &win);
+            if force {
+                proptest::prop_assert!(halt);
+            }
+            let secs = seconds_until_cutoff(ts, &win).unwrap();
+            proptest::prop_assert!(secs >= 0);
+            // Trading date is always either local NY date or local NY date + 1 day.
+            let ny_date = ts.with_timezone(&America::New_York).date_naive();
+            let td = cme_trading_date(ts);
+            proptest::prop_assert!(td == ny_date || td == ny_date.succ_opt().unwrap());
+        }
     }
 }

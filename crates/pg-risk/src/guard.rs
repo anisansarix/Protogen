@@ -312,6 +312,8 @@ mod tests {
                 quote_currency: Currency::USD,
                 direction: Direction::Long,
                 risk_pct: dec!(0.0025),
+                correlation_group: None,
+                micro_equivalent_count: 0,
             },
             OpenPosition {
                 symbol: "GBPUSD".to_owned(),
@@ -319,6 +321,8 @@ mod tests {
                 quote_currency: Currency::USD,
                 direction: Direction::Long,
                 risk_pct: dec!(0.0025),
+                correlation_group: None,
+                micro_equivalent_count: 0,
             },
         ];
 

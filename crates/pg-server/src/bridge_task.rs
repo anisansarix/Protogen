@@ -307,6 +307,8 @@ fn run_connected_session(
                         quote_currency: pi.quote_currency,
                         direction: p.direction,
                         risk_pct: dec!(0.0025),
+                        correlation_group: None,
+                        micro_equivalent_count: 0,
                     })
                 })
                 .collect();

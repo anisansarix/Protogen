@@ -1,0 +1,93 @@
+# ProtoGen Prop-Firm Profile: Lucid Trading 50K LucidFlex (Evaluation)
+# Always verify live firm terms/FAQ before deploying real capital.
+# All decimal fields are encoded as strings to avoid floating-point rounding.
+
+id = "lucid_flex_50k_eval"
+name = "LucidFlex 50K Eval"
+firm = "Lucid Trading"
+program_type = "futures_eval"
+broker_kind = "nt8"
+account_currency = "USD"
+initial_balance = "50000.00"
+
+# CME / Lucid session reset timezone (America/New_York observes DST).
+reset_timezone = "America/New_York"
+
+# Drawdown & Daily Loss Limit rules
+drawdown_mode = "eod_trailing"
+daily_loss_kind = "soft_pause"
+daily_loss_limit_usd = "1200.00"
+daily_loss_limit_pct = "0.0240"
+daily_loss_half_risk_pct = "0.0060"
+daily_loss_entry_halt_pct = "0.0120"
+daily_loss_flatten_pct = "0.0180"
+
+max_overall_loss_usd = "2000.00"
+max_overall_loss_pct = "0.0400"
+overall_dd_half_risk_pct = "0.0200"
+overall_dd_entry_halt_pct = "0.0300"
+trailing_lock_at_initial = false
+
+# Eval target & 40% consistency rule ($1,200 max day share at $3,000 target)
+profit_target_usd = "3000.00"
+max_day_share_pct = "0.4000"
+target_payout_profit_pct = "0.0600"
+daily_profit_lock_enabled = true
+
+# Legacy qualifying fields (not used in Eval phase)
+min_qualifying_days = 0
+min_day_profit_pct = "0.0001"
+
+# News trading allowed on LucidFlex
+news_blackout_enabled = false
+news_buffer_minutes = 0
+
+# 30-day inactivity rule ($1.00 minimum net PnL resets clock)
+inactivity_max_days = 30
+inactivity_min_net_pnl_usd = "1.00"
+
+# Portfolio risk budgets (Eval profile)
+default_risk_per_trade_pct = "0.0025"
+max_risk_per_trade_pct = "0.0040"
+max_currency_exposure_pct = "0.0060"
+max_group_risk_pct = "0.0060"
+max_total_open_risk_pct = "0.0080"
+max_open_positions = 2
+
+[trailing_lock_mode]
+mode = "none"
+
+[consistency_rule]
+mode = "max_day_share"
+max_day_share_pct = "0.4000"
+target_profit_usd = "3000.00"
+
+[[scaling_tiers]]
+min_profit_usd = "0.00"
+max_mini_contracts = 2
+max_micro_contracts = 20
+
+[[scaling_tiers]]
+min_profit_usd = "1000.00"
+max_mini_contracts = 3
+max_micro_contracts = 30
+
+[[scaling_tiers]]
+min_profit_usd = "2000.00"
+max_mini_contracts = 4
+max_micro_contracts = 40
+
+[session_flat_window]
+timezone = "America/New_York"
+entry_halt_local = "16:30"
+force_flat_local = "16:40"
+firm_cutoff_local = "16:45"
+reopen_local = "18:00"
+reopen_weekday_start = "Sun"
+cutoff_weekday_end = "Fri"
+
+[microscalp_guard]
+max_hold_seconds = 5
+warn_profit_share_pct = "0.25"
+halt_profit_share_pct = "0.40"
+min_exit_hold_seconds = 10

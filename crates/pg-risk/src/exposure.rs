@@ -127,6 +127,8 @@ mod tests {
                 quote_currency: Currency::USD,
                 direction: Direction::Long,
                 risk_pct: dec!(0.0025),
+                correlation_group: None,
+                micro_equivalent_count: 0,
             },
             OpenPosition {
                 symbol: "GBPUSD".to_owned(),
@@ -134,6 +136,8 @@ mod tests {
                 quote_currency: Currency::USD,
                 direction: Direction::Long,
                 risk_pct: dec!(0.0025),
+                correlation_group: None,
+                micro_equivalent_count: 0,
             },
             OpenPosition {
                 symbol: "XAUUSD".to_owned(),
@@ -141,6 +145,8 @@ mod tests {
                 quote_currency: Currency::USD,
                 direction: Direction::Long,
                 risk_pct: dec!(0.0020),
+                correlation_group: None,
+                micro_equivalent_count: 0,
             },
         ];
 
@@ -162,6 +168,8 @@ mod tests {
                 quote_currency: Currency::NZD,
                 direction: Direction::Short,
                 risk_pct: dec!(0.0025),
+                correlation_group: None,
+                micro_equivalent_count: 0,
             },
             OpenPosition {
                 symbol: "XAGUSD".to_owned(),
@@ -169,6 +177,8 @@ mod tests {
                 quote_currency: Currency::USD,
                 direction: Direction::Long,
                 risk_pct: dec!(0.0020),
+                correlation_group: None,
+                micro_equivalent_count: 0,
             },
         ];
 
@@ -208,6 +218,8 @@ mod tests {
                     quote_currency: quote,
                     direction,
                     risk_pct: Decimal::new(*r, 4),
+                    correlation_group: None,
+                    micro_equivalent_count: 0,
                 });
             }
 

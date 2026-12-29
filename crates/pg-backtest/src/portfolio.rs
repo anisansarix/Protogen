@@ -325,6 +325,8 @@ pub fn run_portfolio_backtest(
                             quote_currency: p.quote_currency,
                             direction: p.direction,
                             risk_pct,
+                            correlation_group: None,
+                            micro_equivalent_count: 0,
                         }
                     })
                     .collect();
