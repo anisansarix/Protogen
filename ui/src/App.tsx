@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -18,13 +18,21 @@ import {
   SAMPLE_TICKETS,
 } from './data/sampleState';
 import {
+  fetchAuditLog,
+  fetchLiveCompliance,
+  fetchQuantRuns,
   fetchServerHealth,
   postExportBrief,
   postKillSwitch,
+  postQuantRun,
+  type LiveAuditEventDto,
+  type LiveBacktestRunDto,
+  type LiveQuantRunPayload,
   type ServerHealthSnapshot,
 } from './lib/api';
+import { connectServerEvents } from './lib/ws';
 import { formatUsd } from './lib/format';
-import type { SignalTicketItem, ViewId } from './types/domain';
+import type { ComplianceStatus, SignalTicketItem, ViewId } from './types/domain';
 import { AccountsPayoutView } from './views/AccountsPayoutView';
 import { AttributionView } from './views/AttributionView';
 import { CommandCenterView } from './views/CommandCenterView';
@@ -54,12 +62,69 @@ export function App() {
   const [selectedAccountId, setSelectedAccountId] = useState(SAMPLE_ACCOUNTS[0]?.id ?? '');
   const [tickets, setTickets] = useState(SAMPLE_TICKETS);
   const [killSwitchOpen, setKillSwitchOpen] = useState(false);
+  const [killSwitchActive, setKillSwitchActive] = useState(false);
   const [pendingManualTicket, setPendingManualTicket] = useState<SignalTicketItem | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [serverHealth, setServerHealth] = useState<ServerHealthSnapshot | null>(null);
+  const [auditEvents, setAuditEvents] = useState<LiveAuditEventDto[]>([]);
+  const [liveRuns, setLiveRuns] = useState<LiveBacktestRunDto[]>([]);
 
   const activeAccount =
     accounts.find((acc) => acc.id === selectedAccountId) ?? accounts[0] ?? SAMPLE_ACCOUNTS[0];
+
+  const refreshLiveState = useCallback(async (signal?: AbortSignal) => {
+    const health = await fetchServerHealth(signal);
+    if (signal?.aborted) {
+      return;
+    }
+    setServerHealth(health);
+    if (!health) {
+      return;
+    }
+    const [comp, audit, runs] = await Promise.all([
+      fetchLiveCompliance('fp_zero_25k_demo', signal),
+      fetchAuditLog(40, signal),
+      fetchQuantRuns(signal),
+    ]);
+    if (signal?.aborted) {
+      return;
+    }
+    if (audit) {
+      setAuditEvents(audit);
+    }
+    if (runs) {
+      setLiveRuns(runs);
+    }
+    if (comp) {
+      setKillSwitchActive(comp.kill_switch_active);
+      setAccounts((prev) =>
+        prev.map((acc) =>
+          acc.id === prev[0]?.id
+            ? {
+                ...acc,
+                id: comp.account_id,
+                name: comp.account_name,
+                sodEquity: comp.sod_equity,
+                equity: comp.current_equity,
+                highWaterMark: comp.high_water_mark,
+                trailingFloor: comp.trailing_floor_usd,
+                trailingLocked: comp.trailing_locked,
+                dailyLossUsedUsd: comp.daily_loss_used_usd,
+                overallDdUsedPct: comp.overall_dd_used_pct,
+                bestDaySharePct: comp.best_day_share_pct,
+                dailyProfitLocked: comp.daily_profit_locked,
+                qualifyingDays: comp.qualifying_days,
+                requiredQualifyingDays: comp.required_qualifying_days,
+                minDayProfitUsd: comp.min_day_profit_usd,
+                riskMultiplier: comp.risk_multiplier,
+                status: comp.status as ComplianceStatus,
+              }
+            : acc,
+        ),
+      );
+      setSelectedAccountId(comp.account_id);
+    }
+  }, []);
 
   useEffect(() => {
     const match = NAV_ITEMS.find((item) => item.id === view);
@@ -68,26 +133,26 @@ export function App() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const check = () => {
-      void fetchServerHealth(controller.signal).then((snapshot) => {
-        if (!controller.signal.aborted) {
-          setServerHealth(snapshot);
-        }
-      });
-    };
-    check();
-    const timer = window.setInterval(check, 5000);
+    void refreshLiveState(controller.signal);
+    const timer = window.setInterval(() => {
+      void refreshLiveState(controller.signal);
+    }, 5000);
+    const disconnectWs = connectServerEvents(() => {
+      void refreshLiveState(controller.signal);
+    });
     return () => {
       window.clearInterval(timer);
+      disconnectWs();
       controller.abort();
     };
-  }, []);
+  }, [refreshLiveState]);
 
   function handleConfirmKillSwitch() {
     setKillSwitchOpen(false);
     if (!activeAccount) {
       return;
     }
+    setKillSwitchActive(true);
     setAccounts((prev) =>
       prev.map((acc) =>
         acc.id === activeAccount.id
@@ -99,9 +164,25 @@ export function App() {
       (saved) => {
         setStatusNotice(
           saved
-            ? `Kill switch engaged for ${activeAccount.name} and logged to SQLite audit_log.`
+            ? `Kill switch engaged for ${activeAccount.name} and persisted to SQLite.`
             : `Kill switch engaged locally for ${activeAccount.name} (pg-server offline).`,
         );
+        void refreshLiveState();
+      },
+    );
+  }
+
+  function handleClearKillSwitch() {
+    if (!activeAccount) {
+      return;
+    }
+    void postKillSwitch(activeAccount.id, false, 'Operator cleared kill switch from UI').then(
+      (saved) => {
+        if (saved) {
+          setKillSwitchActive(false);
+          setStatusNotice(`Kill switch cleared for ${activeAccount.name}.`);
+          void refreshLiveState();
+        }
       },
     );
   }
@@ -110,10 +191,19 @@ export function App() {
     void postExportBrief().then((result) => {
       if (result) {
         setStatusNotice(`Exported ${result.jsonPath} and ${result.mdPath}.`);
+        void refreshLiveState();
       } else {
         setStatusNotice('Daily brief preview generated (pg-server offline).');
       }
     });
+  }
+
+  async function handleRunQuant(payload: LiveQuantRunPayload) {
+    const res = await postQuantRun(payload);
+    if (res.ok) {
+      void refreshLiveState();
+    }
+    return res;
   }
 
   function handleConfirmManualTicket() {
@@ -147,7 +237,6 @@ export function App() {
         Skip to main content
       </a>
 
-      {/* Left navigation rail (collapses to top bar on narrow screens) */}
       <aside className="border-b border-[var(--border-hair)] bg-[var(--bg-surface)] lg:flex lg:w-56 lg:shrink-0 lg:flex-col lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between px-4 py-4 lg:block">
           <div>
@@ -156,8 +245,14 @@ export function App() {
             </div>
             <div className="text-xs text-[var(--ink-secondary)]">Prop-firm operating center</div>
           </div>
-          <span className="mt-0 rounded border border-[var(--caution-border)] bg-[var(--caution-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--caution-fg)] lg:mt-2 lg:inline-block">
-            Sample preview
+          <span
+            className={`mt-0 rounded border px-2 py-0.5 text-[11px] font-medium lg:mt-2 lg:inline-block ${
+              serverHealth
+                ? 'border-[var(--safe-border)] bg-[var(--safe-bg)] text-[var(--safe-fg)]'
+                : 'border-[var(--caution-border)] bg-[var(--caution-bg)] text-[var(--caution-fg)]'
+            }`}
+          >
+            {serverHealth ? 'Live SQLite API' : 'Sample preview'}
           </span>
         </div>
 
@@ -216,7 +311,9 @@ export function App() {
               ))}
             </select>
             <span className="hidden text-xs text-[var(--ink-secondary)] sm:inline">
-              Offline sample state (not connected to live MT5)
+              {serverHealth
+                ? `News: ${serverHealth.newsStatus} | Bridge: ${serverHealth.bridgeStatus}`
+                : 'Offline sample state (not connected to live MT5)'}
             </span>
           </div>
 
@@ -226,7 +323,7 @@ export function App() {
             className="inline-flex items-center gap-1.5 rounded-md border border-[var(--halt-border)] bg-[var(--halt-bg)] px-3 py-1.5 text-sm font-semibold text-[var(--halt-fg)] hover:bg-[#fee2e2]"
           >
             <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-            Kill switch
+            {killSwitchActive ? 'Kill switch active' : 'Kill switch'}
           </button>
         </header>
 
@@ -270,9 +367,23 @@ export function App() {
             />
           )}
           {view === 'attribution' && <AttributionView rows={SAMPLE_ATTRIBUTION} />}
-          {view === 'quant' && <QuantLabView strategies={SAMPLE_STRATEGIES} />}
+          {view === 'quant' && (
+            <QuantLabView
+              strategies={SAMPLE_STRATEGIES}
+              liveOnline={serverHealth !== null}
+              liveRuns={liveRuns}
+              onRunEvaluation={handleRunQuant}
+            />
+          )}
           {view === 'ops' && (
-            <OpsBridgeView meta={SAMPLE_OPS_META} onExportBrief={handleExportBrief} />
+            <OpsBridgeView
+              meta={SAMPLE_OPS_META}
+              serverHealth={serverHealth}
+              auditEvents={auditEvents}
+              killSwitchActive={killSwitchActive}
+              onClearKillSwitch={handleClearKillSwitch}
+              onExportBrief={handleExportBrief}
+            />
           )}
         </main>
       </div>
@@ -280,7 +391,7 @@ export function App() {
       <ConfirmDialog
         open={killSwitchOpen}
         title={`Halt new entries on ${activeAccount.name}?`}
-        description="This immediately marks the account as Entry halted in this preview session and sets the risk multiplier to 0.00x. Existing broker-side Stop-Losses remain active."
+        description="This persists the halt in SQLite across restarts and sets the risk multiplier to 0.00x. Existing broker-side Stop-Losses remain active."
         confirmLabel="Halt entries"
         cancelLabel="Cancel"
         destructive
