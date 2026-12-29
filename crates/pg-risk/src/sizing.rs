@@ -1,7 +1,9 @@
 //! Exact broker-spec `rust_decimal` lot sizing that always **floors** to `volume_step`.
 
-use pg_core::decimal::{checked_div, checked_mul, checked_sub, floor_to_step, round_money};
-use pg_core::{Direction, LiveSymbolSpec};
+use pg_core::decimal::{
+    checked_add, checked_div, checked_mul, checked_sub, floor_to_step, round_money,
+};
+use pg_core::{Direction, FuturesInstrumentConfig, LiveSymbolSpec};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -184,6 +186,212 @@ pub fn compute_lot_size(input: &SizingInput<'_>) -> Result<SizingResult, RiskErr
         actual_risk_pct,
         skip_reason: None,
     })
+}
+
+/// Inputs required to calculate exact integer futures contracts from contract specs and RT fees.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FuturesSizingInput<'a> {
+    /// Effective account equity used as the risk base.
+    pub effective_equity: Decimal,
+    /// Base risk fraction per trade (e.g., `0.0015`).
+    pub base_risk_pct: Decimal,
+    /// Hard maximum risk fraction allowed per trade (e.g., `0.0025`).
+    pub max_risk_pct: Decimal,
+    /// Dynamic compliance multiplier (`1.0`, `0.5`, or `0.0`).
+    pub compliance_risk_multiplier: Decimal,
+    /// Instrument-specific risk factor (e.g., `1.00` MES, `0.75` MNQ).
+    pub instrument_risk_factor: Decimal,
+    /// Maximum integer contracts allowed after account and scaling-tier caps.
+    pub max_contracts_cap: u32,
+    /// Optional remaining daily loss limit buffer in USD.
+    pub remaining_dll_room_usd: Option<Decimal>,
+    /// Optional remaining overall MLL buffer in USD.
+    pub remaining_mll_room_usd: Option<Decimal>,
+    /// Trade direction.
+    pub direction: Direction,
+    /// Intended entry price.
+    pub entry_price: Decimal,
+    /// Mandatory broker-side Stop-Loss price.
+    pub stop_loss: Decimal,
+    /// Futures contract template specification (including RT fee schedule).
+    pub instrument: &'a FuturesInstrumentConfig,
+    /// Minimum broker stop distance in ticks.
+    pub stops_level_ticks: u32,
+}
+
+/// Computes exact floored integer futures contracts including round-trip commission, exchange,
+/// and NFA fees in `loss_per_lot_usd` and capping the dollar risk budget by remaining DLL/MLL room.
+pub fn compute_futures_contracts(
+    input: &FuturesSizingInput<'_>,
+) -> Result<SizingResult, RiskError> {
+    input.instrument.validate()?;
+
+    if input.effective_equity <= Decimal::ZERO {
+        return Err(RiskError::InvalidInput {
+            field: "effective_equity",
+            reason: "must be strictly positive".to_owned(),
+        });
+    }
+    if input.base_risk_pct < Decimal::ZERO
+        || input.max_risk_pct <= Decimal::ZERO
+        || input.compliance_risk_multiplier < Decimal::ZERO
+        || input.instrument_risk_factor <= Decimal::ZERO
+    {
+        return Err(RiskError::InvalidInput {
+            field: "risk_params",
+            reason: "risk multipliers and caps must be non-negative (max_risk_pct positive)"
+                .to_owned(),
+        });
+    }
+
+    let valid_sl = match input.direction {
+        Direction::Long => input.stop_loss > Decimal::ZERO && input.stop_loss < input.entry_price,
+        Direction::Short => input.stop_loss > input.entry_price,
+    };
+    if !valid_sl {
+        return Err(RiskError::InvalidStopLoss {
+            direction: match input.direction {
+                Direction::Long => "long",
+                Direction::Short => "short",
+            },
+            entry_price: input.entry_price.to_string(),
+            stop_loss: input.stop_loss.to_string(),
+        });
+    }
+
+    let sl_distance = checked_sub(input.entry_price, input.stop_loss, "sl_distance")?.abs();
+    let min_stop_distance = checked_mul(
+        Decimal::from(input.stops_level_ticks),
+        input.instrument.tick_size,
+        "min_stop_distance",
+    )?;
+    if sl_distance < min_stop_distance {
+        return Err(RiskError::StopTooClose {
+            distance: sl_distance.to_string(),
+            min_distance: min_stop_distance.to_string(),
+        });
+    }
+
+    let ticks_at_risk = checked_div(sl_distance, input.instrument.tick_size, "ticks_at_risk")?;
+    let sl_loss_per_contract = checked_mul(
+        ticks_at_risk,
+        input.instrument.tick_value_usd,
+        "sl_loss_per_contract_usd",
+    )?;
+    let rt_fees = input.instrument.round_trip_fees_per_contract_usd();
+    let loss_per_contract_usd =
+        checked_add(sl_loss_per_contract, rt_fees, "loss_per_contract_usd")?;
+    if loss_per_contract_usd <= Decimal::ZERO {
+        return Err(RiskError::InvalidInput {
+            field: "loss_per_contract_usd",
+            reason: "computed loss per contract must be positive".to_owned(),
+        });
+    }
+
+    let scaled_risk = checked_mul(
+        checked_mul(
+            input.base_risk_pct,
+            input.compliance_risk_multiplier,
+            "risk_after_compliance",
+        )?,
+        input.instrument_risk_factor,
+        "risk_after_instrument",
+    )?;
+    let effective_risk_pct = scaled_risk.min(input.max_risk_pct);
+
+    if effective_risk_pct <= Decimal::ZERO {
+        return Ok(skipped_result(
+            Decimal::ZERO,
+            Decimal::ZERO,
+            loss_per_contract_usd,
+            "effective risk multiplier is zero".to_owned(),
+        ));
+    }
+
+    let mut raw_budget = checked_mul(
+        input.effective_equity,
+        effective_risk_pct,
+        "raw_risk_budget",
+    )?;
+    if let Some(dll_room) = input.remaining_dll_room_usd {
+        raw_budget = raw_budget.min(dll_room.max(Decimal::ZERO));
+    }
+    if let Some(mll_room) = input.remaining_mll_room_usd {
+        raw_budget = raw_budget.min(mll_room.max(Decimal::ZERO));
+    }
+    let target_risk_usd = round_money(raw_budget);
+
+    if raw_budget <= Decimal::ZERO {
+        return Ok(skipped_result(
+            Decimal::ZERO,
+            effective_risk_pct,
+            loss_per_contract_usd,
+            "remaining DLL/MLL risk room is zero".to_owned(),
+        ));
+    }
+
+    if input.max_contracts_cap == 0 {
+        return Ok(skipped_result(
+            target_risk_usd,
+            effective_risk_pct,
+            loss_per_contract_usd,
+            "max_contracts_cap is zero".to_owned(),
+        ));
+    }
+
+    let raw_contracts = checked_div(raw_budget, loss_per_contract_usd, "raw_contracts")?;
+    let capped_contracts = raw_contracts
+        .min(input.instrument.volume_max)
+        .min(Decimal::from(input.max_contracts_cap));
+    let final_lot_size = floor_to_step(capped_contracts, input.instrument.volume_step)?;
+
+    if final_lot_size < input.instrument.volume_min {
+        return Ok(skipped_result(
+            target_risk_usd,
+            effective_risk_pct,
+            loss_per_contract_usd,
+            format!(
+                "floored contract count {final_lot_size} is below volume_min {}",
+                input.instrument.volume_min
+            ),
+        ));
+    }
+
+    let raw_actual_risk_usd =
+        checked_mul(final_lot_size, loss_per_contract_usd, "actual_risk_usd")?;
+    let actual_risk_usd = round_money(raw_actual_risk_usd);
+    let actual_risk_pct = checked_div(
+        raw_actual_risk_usd,
+        input.effective_equity,
+        "actual_risk_pct",
+    )?;
+
+    Ok(SizingResult {
+        target_risk_usd,
+        effective_risk_pct,
+        loss_per_lot_usd: loss_per_contract_usd,
+        final_lot_size,
+        actual_risk_usd,
+        actual_risk_pct,
+        skip_reason: None,
+    })
+}
+
+fn skipped_result(
+    target_risk_usd: Decimal,
+    effective_risk_pct: Decimal,
+    loss_per_lot_usd: Decimal,
+    reason: String,
+) -> SizingResult {
+    SizingResult {
+        target_risk_usd,
+        effective_risk_pct,
+        loss_per_lot_usd,
+        final_lot_size: Decimal::ZERO,
+        actual_risk_usd: Decimal::ZERO,
+        actual_risk_pct: Decimal::ZERO,
+        skip_reason: Some(reason),
+    }
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use pg_core::{Currency, Direction, OpenPosition};
+use pg_core::{CorrelationGroup, Currency, Direction, OpenPosition};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -108,6 +108,208 @@ impl CurrencyExposureMatrix {
         self.total_open_risk_pct += risk_pct.abs();
         self.position_count += 1;
     }
+}
+
+/// Aggregated risk and micro-equivalent exposure within a single [`CorrelationGroup`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct GroupExposureEntry {
+    /// Total absolute risk fraction allocated to long positions in this group.
+    pub long_risk_pct: Decimal,
+    /// Total absolute risk fraction allocated to short positions in this group.
+    pub short_risk_pct: Decimal,
+    /// Sum of long and short risk fractions in this group.
+    pub total_risk_pct: Decimal,
+    /// Total scaling-plan micro-equivalent contracts open in this group.
+    pub micro_equivalents: u32,
+    /// Number of open/pending positions in this group.
+    pub position_count: usize,
+}
+
+/// Portfolio exposure matrix keyed by [`CorrelationGroup`] for futures and multi-asset checks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CorrelationExposureMatrix {
+    /// Exposure metrics keyed by correlation group.
+    pub by_group: BTreeMap<CorrelationGroup, GroupExposureEntry>,
+    /// Sum of absolute risk fractions across all open positions.
+    pub total_open_risk_pct: Decimal,
+    /// Sum of scaling-plan micro-equivalent contracts across all open positions.
+    pub total_micro_equivalents: u32,
+    /// Total number of open/pending positions included.
+    pub position_count: usize,
+}
+
+impl Default for CorrelationExposureMatrix {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
+impl CorrelationExposureMatrix {
+    /// Creates a zeroed matrix containing every supported correlation group.
+    #[must_use]
+    pub fn empty() -> Self {
+        let mut by_group = BTreeMap::new();
+        for group in CorrelationGroup::ALL {
+            by_group.insert(group, GroupExposureEntry::default());
+        }
+        Self {
+            by_group,
+            total_open_risk_pct: Decimal::ZERO,
+            total_micro_equivalents: 0,
+            position_count: 0,
+        }
+    }
+
+    /// Builds a correlation-group exposure matrix from open and pending positions.
+    ///
+    /// Legacy positions with `correlation_group == None` map `XAU`/`XAG` to
+    /// [`CorrelationGroup::Metals`] and all other FX pairs to [`CorrelationGroup::FxG10`].
+    #[must_use]
+    pub fn from_positions(positions: &[OpenPosition]) -> Self {
+        let mut matrix = Self::empty();
+        for pos in positions {
+            let group = position_correlation_group(pos);
+            matrix.add_position(
+                group,
+                pos.direction,
+                pos.risk_pct,
+                pos.micro_equivalent_count,
+            );
+        }
+        matrix
+    }
+
+    /// Returns the aggregated exposure entry for `g` (zeroed default if absent).
+    #[must_use]
+    pub fn group(&self, g: CorrelationGroup) -> GroupExposureEntry {
+        self.by_group.get(&g).cloned().unwrap_or_default()
+    }
+
+    /// Returns `true` when the matrix holds any open risk opposing `candidate` in group `g`.
+    #[must_use]
+    pub fn has_opposing_direction(&self, g: CorrelationGroup, candidate: Direction) -> bool {
+        let entry = self.group(g);
+        match candidate {
+            Direction::Long => entry.short_risk_pct > Decimal::ZERO,
+            Direction::Short => entry.long_risk_pct > Decimal::ZERO,
+        }
+    }
+
+    /// Computes a non-mutating post-trade exposure preview after adding one candidate position.
+    #[must_use]
+    pub fn with_candidate(
+        &self,
+        g: CorrelationGroup,
+        direction: Direction,
+        risk_pct: Decimal,
+        micro_eq: u32,
+    ) -> Self {
+        let mut next = self.clone();
+        next.add_position(g, direction, risk_pct, micro_eq);
+        next
+    }
+
+    fn add_position(
+        &mut self,
+        group: CorrelationGroup,
+        direction: Direction,
+        risk_pct: Decimal,
+        micro_eq: u32,
+    ) {
+        let abs_risk = risk_pct.abs();
+        let entry = self.by_group.entry(group).or_default();
+        match direction {
+            Direction::Long => entry.long_risk_pct += abs_risk,
+            Direction::Short => entry.short_risk_pct += abs_risk,
+        }
+        entry.total_risk_pct += abs_risk;
+        entry.micro_equivalents = entry.micro_equivalents.saturating_add(micro_eq);
+        entry.position_count += 1;
+
+        self.total_open_risk_pct += abs_risk;
+        self.total_micro_equivalents = self.total_micro_equivalents.saturating_add(micro_eq);
+        self.position_count += 1;
+    }
+}
+
+/// Snapshot of a sibling managed account's directional exposure for cross-account anti-hedging.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SiblingAccountExposure {
+    /// Sibling account identifier.
+    pub account_id: String,
+    /// `false` when the sibling bridge is disconnected or stale.
+    pub healthy: bool,
+    /// Last-known open or pending directions keyed by correlation group.
+    pub open_groups: BTreeMap<CorrelationGroup, Vec<Direction>>,
+    /// Correlation groups whose live exposure state is unknown (fail-closed when unhealthy).
+    pub unknown_exposure_groups: Vec<CorrelationGroup>,
+}
+
+/// Checks intra-account positions (including manual/external positions) and sibling accounts for
+/// opposing or fail-closed unknown exposure within `group`.
+///
+/// Returns a non-empty list of violation reasons whenever the proposed entry must be rejected.
+#[must_use]
+pub fn check_anti_hedging(
+    group: CorrelationGroup,
+    candidate_direction: Direction,
+    intra_positions: &[OpenPosition],
+    sibling_accounts: &[SiblingAccountExposure],
+) -> Vec<String> {
+    let mut violations = Vec::new();
+    let opposing = candidate_direction.opposite();
+
+    for pos in intra_positions {
+        let pos_group = position_correlation_group(pos);
+        if pos_group == group && pos.direction == opposing {
+            violations.push(format!(
+                "anti-hedging violation: {candidate_direction:?} {group} opposes intra-account {:?} {}",
+                pos.direction, pos.symbol
+            ));
+        }
+    }
+
+    for sibling in sibling_accounts {
+        let last_dirs = sibling.open_groups.get(&group);
+        if let Some(dirs) = last_dirs {
+            if dirs.contains(&opposing) {
+                violations.push(format!(
+                    "anti-hedging violation: {candidate_direction:?} {group} opposes sibling account '{}' {opposing:?} position",
+                    sibling.account_id
+                ));
+            }
+        }
+
+        if !sibling.healthy {
+            if sibling.unknown_exposure_groups.contains(&group) {
+                violations.push(format!(
+                    "anti-hedging fail-closed: sibling account '{}' is disconnected/stale with unknown {group} exposure",
+                    sibling.account_id
+                ));
+            } else if last_dirs.is_some_and(|dirs| !dirs.is_empty()) {
+                violations.push(format!(
+                    "anti-hedging fail-closed: sibling account '{}' is disconnected/stale with last-open {group} exposure",
+                    sibling.account_id
+                ));
+            }
+        }
+    }
+
+    violations
+}
+
+fn position_correlation_group(pos: &OpenPosition) -> CorrelationGroup {
+    pos.correlation_group.unwrap_or_else(|| {
+        if pos.base_currency == Currency::XAU
+            || pos.quote_currency == Currency::XAU
+            || pos.base_currency == Currency::XAG
+            || pos.quote_currency == Currency::XAG
+        {
+            CorrelationGroup::Metals
+        } else {
+            CorrelationGroup::FxG10
+        }
+    })
 }
 
 #[cfg(test)]
