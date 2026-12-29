@@ -34,6 +34,36 @@ pub enum BacktestError {
     /// Risk/sizing evaluation error.
     #[error(transparent)]
     Risk(#[from] RiskError),
+    /// Missing quote->USD conversion rate for non-USD-quoted pair.
+    #[error("missing quote-to-USD FX rate for {currency:?} at {at_utc}")]
+    MissingFxRate {
+        /// Quote currency missing conversion rate.
+        currency: pg_core::Currency,
+        /// Evaluation timestamp in UTC.
+        at_utc: DateTime<Utc>,
+    },
+}
+
+/// Execution options shared by single-symbol and multi-symbol backtests.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BacktestOptions {
+    /// Enforce compliance entry halts and emergency flattens (`true` for real/gate runs).
+    /// Setting `false` enables research-only raw-expectancy inspection across all years.
+    pub enforce_compliance_halt: bool,
+    /// Hard lot cap per trade.
+    pub max_lot_cap: Decimal,
+    /// Maximum allowed spread in pips before `RiskGuard` rejects entry.
+    pub max_allowed_spread_pips: Decimal,
+}
+
+impl Default for BacktestOptions {
+    fn default() -> Self {
+        Self {
+            enforce_compliance_halt: true,
+            max_lot_cap: dec!(10.00),
+            max_allowed_spread_pips: dec!(10),
+        }
+    }
 }
 
 /// Diagnostic counters explaining why a backtest produced its trade count and equity curve.
@@ -80,6 +110,9 @@ pub struct BacktestResult {
     pub ending_equity: Decimal,
     /// Run diagnostics (bar span, signal funnel, exit breakdown).
     pub diagnostics: BacktestDiagnostics,
+    /// `true` when compliance halts were bypassed for research-only raw expectancy inspection.
+    #[serde(default)]
+    pub research_only: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -427,6 +460,7 @@ pub fn run_single_symbol_backtest(
         metrics,
         ending_equity: round_money(balance),
         diagnostics,
+        research_only: false,
     })
 }
 
