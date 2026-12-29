@@ -194,6 +194,19 @@ export async function postKillSwitch(
   }
 }
 
+export async function putNewsConfirmedEmpty(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/v1/news', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ source: 'operator_manual', events: [] }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function postExportBrief(): Promise<ExportBriefResult | null> {
   try {
     const res = await fetch('/api/v1/ops/export-brief', {

@@ -1,4 +1,16 @@
 # Starts ProtoGen locally using the compiled release binary serving the built UI.
+# Pass -EnableBridge to activate the DEMO-ONLY MT5 TCP bridge listener on 127.0.0.1:19090.
+param(
+    [switch]$EnableBridge,
+    [int]$BridgePort = 19090,
+    [string]$Strategy = "donchian_trend",
+    [string]$Timeframe = "H4",
+    [string]$Symbols = "USDJPY,EURJPY,GBPJPY,XAUUSD",
+    [string]$ServerTz = "Europe/Athens",
+    [long]$Mt5Login = 0,
+    [string]$Mt5Server = ""
+)
+
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 $ServerExe = Join-Path $Root "target\release\pg-server.exe"
@@ -19,7 +31,27 @@ if (-not (Test-Path $UiDist)) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-$Proc = Start-Process -FilePath $ServerExe -ArgumentList "--serve-ui" -WorkingDirectory $Root -PassThru
+$ArgList = @("--serve-ui")
+if ($EnableBridge) {
+    $ArgList += @(
+        "--bridge-port", "$BridgePort",
+        "--strategy", "$Strategy",
+        "--tf", "$Timeframe",
+        "--symbols", "$Symbols",
+        "--server-tz", "$ServerTz"
+    )
+    if ($Mt5Login -gt 0) {
+        $ArgList += @("--mt5-login", "$Mt5Login")
+    }
+    if ($Mt5Server.Length -gt 0) {
+        $ArgList += @("--mt5-server", "$Mt5Server")
+    }
+}
+
+$Proc = Start-Process -FilePath $ServerExe -ArgumentList $ArgList -WorkingDirectory $Root -PassThru
 Write-Host "ProtoGen started (PID: $($Proc.Id))"
 Write-Host "Operating Center URL: http://127.0.0.1:8787"
+if ($EnableBridge) {
+    Write-Host "MT5 DEMO Bridge TCP:  127.0.0.1:$BridgePort (strategy=$Strategy, tf=$Timeframe, symbols=$Symbols)"
+}
 Write-Host "Stop anytime with:    .\scripts\stop_protogen.ps1"

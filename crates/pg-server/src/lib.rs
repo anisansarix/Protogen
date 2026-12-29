@@ -4,6 +4,7 @@
 //! Optional Tauri v2 desktop wrapper remains deferred and decoupled from this crate.
 
 pub mod api;
+pub mod bridge_task;
 pub mod compliance_view;
 pub mod routes;
 pub mod sqlite_store;
@@ -14,6 +15,7 @@ pub use api::{
     validate_loopback_bind, ApiEnvelope, HealthDto, KillSwitchRequest, ServerError, API_ROUTES,
     DEFAULT_BIND_HOST, DEFAULT_PORT, INITIAL_MIGRATION_SQL, MIGRATION_V2_SQL,
 };
+pub use bridge_task::{spawn_demo_bridge_loop, BridgeRunnerConfig};
 pub use compliance_view::{build_compliance_summary, AccountComplianceSummaryDto};
 pub use routes::build_router;
 pub use sqlite_store::{SqliteStateStore, StoredAccountRecord};

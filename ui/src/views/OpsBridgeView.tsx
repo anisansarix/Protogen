@@ -8,6 +8,7 @@ interface OpsBridgeViewProps {
   auditEvents: LiveAuditEventDto[];
   killSwitchActive: boolean;
   onClearKillSwitch: () => void;
+  onConfirmNewsClear: () => void;
   onExportBrief: () => void;
 }
 
@@ -17,6 +18,7 @@ export function OpsBridgeView({
   auditEvents,
   killSwitchActive,
   onClearKillSwitch,
+  onConfirmNewsClear,
   onExportBrief,
 }: OpsBridgeViewProps) {
   const [exportedNote, setExportedNote] = useState<string | null>(null);
@@ -83,6 +85,15 @@ export function OpsBridgeView({
           <div className="mt-1 text-xs text-[var(--ink-secondary)]">
             Currency-aware ±10 min window
           </div>
+          {serverHealth && serverHealth.newsStatus !== 'fresh' && (
+            <button
+              type="button"
+              onClick={onConfirmNewsClear}
+              className="mt-2 rounded border border-[var(--border-hair)] bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)]"
+            >
+              Confirm calendar clear (24h)
+            </button>
+          )}
         </div>
 
         <div className="rounded-lg border border-[var(--border-hair)] bg-[var(--bg-surface)] p-4">

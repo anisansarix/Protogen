@@ -25,6 +25,7 @@ import {
   postExportBrief,
   postKillSwitch,
   postQuantRun,
+  putNewsConfirmedEmpty,
   type LiveAuditEventDto,
   type LiveBacktestRunDto,
   type LiveQuantRunPayload,
@@ -185,6 +186,15 @@ export function App() {
         }
       },
     );
+  }
+
+  function handleConfirmNewsClear() {
+    void putNewsConfirmedEmpty().then((ok) => {
+      if (ok) {
+        setStatusNotice('News calendar marked fresh (operator confirmed clear for 24h).');
+        void refreshLiveState();
+      }
+    });
   }
 
   function handleExportBrief() {
@@ -382,6 +392,7 @@ export function App() {
               auditEvents={auditEvents}
               killSwitchActive={killSwitchActive}
               onClearKillSwitch={handleClearKillSwitch}
+              onConfirmNewsClear={handleConfirmNewsClear}
               onExportBrief={handleExportBrief}
             />
           )}
