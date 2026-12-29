@@ -7,7 +7,9 @@ use pg_core::{Direction, InstrumentConfig, PropFirmProfile};
 use pg_data::UtcBar;
 use pg_strategy::{
     AsianSweepStrategy, DonchianTrendStrategy, LondonOrbTrendStrategy, LondonPullbackStrategy,
-    MeanReversionBbStrategy, Strategy, SwingEmaPullbackStrategy, TsmomStrategy,
+    MeanReversionBbStrategy, NyMomentumStrategy, OpeningFadeReversionStrategy,
+    PrevDayBreakoutStrategy, Strategy, SwingEmaPullbackStrategy, TsmomStrategy,
+    VolSqueezeBreakoutStrategy,
 };
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -82,6 +84,10 @@ pub fn build_builtin_strategy(strategy_id: &str) -> Option<Box<dyn Strategy>> {
         "mean_reversion_bb" => Some(Box::new(MeanReversionBbStrategy::default())),
         "swing_ema_pullback" => Some(Box::new(SwingEmaPullbackStrategy::default())),
         "tsmom_h4" => Some(Box::new(TsmomStrategy::default())),
+        "prev_day_breakout" => Some(Box::new(PrevDayBreakoutStrategy::default())),
+        "opening_fade_reversion" => Some(Box::new(OpeningFadeReversionStrategy::default())),
+        "ny_momentum" => Some(Box::new(NyMomentumStrategy::default())),
+        "vol_squeeze_breakout" => Some(Box::new(VolSqueezeBreakoutStrategy::default())),
         _ => None,
     }
 }
@@ -115,6 +121,22 @@ pub const BUILTIN_STRATEGIES: &[(&str, &str)] = &[
     (
         "tsmom_h4",
         "Time-Series Momentum (20-day return sign + EMA60 + Chandelier trail, H4)",
+    ),
+    (
+        "prev_day_breakout",
+        "Previous-Day High/Low Structural Breakout w/ Body & ATR Filter (EOD flat)",
+    ),
+    (
+        "opening_fade_reversion",
+        "PDH/PDL Failed-Breakout Liquidity Sweep Reversal / Turtle Soup (EOD flat)",
+    ),
+    (
+        "ny_momentum",
+        "NY Overlap Breakout of London Morning Range w/ EMA50 (EOD flat)",
+    ),
+    (
+        "vol_squeeze_breakout",
+        "Volatility Compression Squeeze Expansion Breakout (London/NY, 2.0R TP)",
     ),
 ];
 

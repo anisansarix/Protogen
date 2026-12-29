@@ -11,7 +11,8 @@ pub use indicators::{
 };
 pub use strategies::{
     AsianSweepStrategy, DonchianTrendStrategy, LondonOrbTrendStrategy, LondonPullbackStrategy,
-    MeanReversionBbStrategy, SwingEmaPullbackStrategy, TsmomStrategy,
+    MeanReversionBbStrategy, NyMomentumStrategy, OpeningFadeReversionStrategy,
+    PrevDayBreakoutStrategy, SwingEmaPullbackStrategy, TsmomStrategy, VolSqueezeBreakoutStrategy,
 };
 pub use traits::{
     PositionSyncState, Strategy, StrategyContext, StrategyDecision, StrategyEntryIntent,
