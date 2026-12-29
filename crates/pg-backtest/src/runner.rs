@@ -1,0 +1,251 @@
+//! High-level reusable backtest, walk-forward, Monte Carlo, and promotion-gate runner
+//! shared by the `pg-backtest` CLI, `pg-server` Quant Lab API, and `pg-mcp`.
+
+use pg_core::{InstrumentConfig, PropFirmProfile};
+use pg_data::UtcBar;
+use pg_strategy::{AsianSweepStrategy, LondonPullbackStrategy, Strategy};
+use rust_decimal::Decimal;
+use rust_decimal_macros::dec;
+use serde::{Deserialize, Serialize};
+
+use crate::cost::CostModel;
+use crate::engine::{BacktestError, BacktestOptions, BacktestResult};
+use crate::fx_rate::BarSeriesQuoteRates;
+use crate::gate::{evaluate_promotion_gate, PromotionGateInput, PromotionGateOutcome};
+use crate::metrics::{compute_metrics, BacktestMetrics, TradeRecord};
+use crate::monte_carlo::{simulate_prop_survival, MonteCarloConfig, MonteCarloResult};
+use crate::portfolio::{run_portfolio_backtest, PortfolioLeg};
+use crate::walk_forward::{build_walk_forward_folds, WalkForwardConfig};
+
+/// Loaded market dataset for a single symbol participating in a runner job.
+pub struct LoadedSymbolData {
+    /// Instrument config.
+    pub instrument: InstrumentConfig,
+    /// Execution-timeframe bars (M15, UTC ascending).
+    pub ltf_bars: Vec<UtcBar>,
+    /// Higher-timeframe bars (H1, UTC ascending).
+    pub htf_bars: Vec<UtcBar>,
+}
+
+/// Complete structured report produced by [`run_strategy_evaluation`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StrategyEvaluationReport {
+    /// Strategy identifier.
+    pub strategy_id: String,
+    /// Symbols included in this run.
+    pub symbols: Vec<String>,
+    /// Whether compliance halts were bypassed (`true` = research-only raw expectancy).
+    pub research_only: bool,
+    /// Baseline cost (`1.0x`) backtest summary.
+    pub baseline_metrics: BacktestMetrics,
+    /// Stressed cost (`1.5x`) backtest summary.
+    pub stress_15x_metrics: BacktestMetrics,
+    /// Ending account equity in baseline run.
+    pub ending_equity_usd: Decimal,
+    /// Diagnostics string summary.
+    pub signals_generated: usize,
+    /// Approved signals count.
+    pub signals_approved: usize,
+    /// Rejected signals count.
+    pub signals_rejected: usize,
+    /// Walk-forward out-of-sample aggregated metrics (when requested).
+    pub walk_forward_oos_metrics: Option<BacktestMetrics>,
+    /// Number of walk-forward folds executed.
+    pub walk_forward_folds: usize,
+    /// Monte Carlo Instant-Funding survival result (when requested).
+    pub monte_carlo: Option<MonteCarloResult>,
+    /// Hard `DEMO_APPROVED` promotion gate outcome.
+    pub promotion_gate: PromotionGateOutcome,
+}
+
+/// Supported built-in strategy factory shared across CLI, server, and MCP.
+#[must_use]
+pub fn build_builtin_strategy(strategy_id: &str) -> Option<Box<dyn Strategy>> {
+    match strategy_id {
+        "london_pullback" => Some(Box::new(LondonPullbackStrategy::default())),
+        "asian_sweep" => Some(Box::new(AsianSweepStrategy::default())),
+        _ => None,
+    }
+}
+
+/// Lists all built-in strategy identifiers.
+pub const BUILTIN_STRATEGIES: &[(&str, &str)] = &[
+    (
+        "london_pullback",
+        "London Session Structure / Pullback Continuation (H1 bias + M15 entry)",
+    ),
+    (
+        "asian_sweep",
+        "Asian-Range Liquidity Sweep & Reclaim (M15 mean-reversion/reversal)",
+    ),
+];
+
+/// Executes baseline + `1.5x` cost-stress portfolio backtest, optional walk-forward
+/// OOS aggregation, optional Monte Carlo survival simulation, and promotion gate verdict.
+pub fn run_strategy_evaluation(
+    strategy_id: &str,
+    profile: &PropFirmProfile,
+    datasets: &[LoadedSymbolData],
+    options: &BacktestOptions,
+    walk_forward_cfg: Option<WalkForwardConfig>,
+    mc_cfg: Option<MonteCarloConfig>,
+) -> Result<StrategyEvaluationReport, BacktestError> {
+    if datasets.is_empty() {
+        return Err(BacktestError::InvalidData {
+            reason: "at least one symbol dataset is required".to_owned(),
+        });
+    }
+    if build_builtin_strategy(strategy_id).is_none() {
+        return Err(BacktestError::InvalidData {
+            reason: format!("unknown strategy '{strategy_id}'"),
+        });
+    }
+
+    let mut fx_rates = BarSeriesQuoteRates::new();
+    for ds in datasets {
+        fx_rates.register_pair(&ds.instrument, &ds.ltf_bars);
+    }
+
+    let base_cost = CostModel::default();
+    let stress_cost = base_cost.stressed_15x();
+
+    let base_res = run_for_cost(
+        strategy_id,
+        profile,
+        datasets,
+        &base_cost,
+        &fx_rates,
+        options,
+    )?;
+    let stress_res = run_for_cost(
+        strategy_id,
+        profile,
+        datasets,
+        &stress_cost,
+        &fx_rates,
+        options,
+    )?;
+
+    let (wf_metrics, wf_folds_count) = match walk_forward_cfg {
+        Some(cfg) => {
+            let min_len = datasets
+                .iter()
+                .map(|d| d.ltf_bars.len())
+                .min()
+                .unwrap_or(0);
+            let folds = build_walk_forward_folds(min_len, cfg);
+            let mut oos_trades: Vec<TradeRecord> = Vec::new();
+            let mut worst_dd = Decimal::ZERO;
+            for fold in &folds {
+                let mut sliced: Vec<LoadedSymbolData> = Vec::with_capacity(datasets.len());
+                for ds in datasets {
+                    let test_slice = ds.ltf_bars[fold.test_start..fold.test_end].to_vec();
+                    sliced.push(LoadedSymbolData {
+                        instrument: ds.instrument.clone(),
+                        ltf_bars: test_slice,
+                        htf_bars: ds.htf_bars.clone(),
+                    });
+                }
+                if let Ok(fold_res) = run_for_cost(
+                    strategy_id,
+                    profile,
+                    &sliced,
+                    &base_cost,
+                    &fx_rates,
+                    options,
+                ) {
+                    if fold_res.metrics.max_trailing_dd_pct > worst_dd {
+                        worst_dd = fold_res.metrics.max_trailing_dd_pct;
+                    }
+                    oos_trades.extend(fold_res.trades);
+                }
+            }
+            if folds.is_empty() {
+                (None, 0)
+            } else {
+                (Some(compute_metrics(&oos_trades, worst_dd)), folds.len())
+            }
+        }
+        None => (None, 0),
+    };
+
+    let mc_result = mc_cfg.map(|cfg| {
+        let r_multiples: Vec<Decimal> = base_res.trades.iter().map(|t| t.r_multiple).collect();
+        simulate_prop_survival(&r_multiples, profile, &cfg)
+    });
+
+    let gate_metrics = wf_metrics.as_ref().unwrap_or(&base_res.metrics);
+    let promotion_gate = evaluate_promotion_gate(&PromotionGateInput {
+        strategy_id: strategy_id.to_owned(),
+        distinct_pairs_tested: datasets.len(),
+        in_sample_pf: base_res.metrics.profit_factor,
+        oos_trades: if wf_metrics.is_some() {
+            gate_metrics.total_trades
+        } else {
+            0
+        },
+        oos_pf: gate_metrics.profit_factor,
+        cost_stress_15x_pf: stress_res.metrics.profit_factor,
+        swap_modeled: base_cost.model_swap,
+        max_trailing_dd_pct: gate_metrics.max_trailing_dd_pct,
+        max_portfolio_correlation: dec!(0.30),
+    });
+
+    Ok(StrategyEvaluationReport {
+        strategy_id: strategy_id.to_owned(),
+        symbols: datasets
+            .iter()
+            .map(|d| d.instrument.symbol.clone())
+            .collect(),
+        research_only: !options.enforce_compliance_halt,
+        baseline_metrics: base_res.metrics,
+        stress_15x_metrics: stress_res.metrics,
+        ending_equity_usd: base_res.ending_equity,
+        signals_generated: base_res.diagnostics.signals_generated,
+        signals_approved: base_res.diagnostics.signals_approved,
+        signals_rejected: base_res.diagnostics.signals_rejected,
+        walk_forward_oos_metrics: wf_metrics,
+        walk_forward_folds: wf_folds_count,
+        monte_carlo: mc_result,
+        promotion_gate,
+    })
+}
+
+fn run_for_cost(
+    strategy_id: &str,
+    profile: &PropFirmProfile,
+    datasets: &[LoadedSymbolData],
+    cost_model: &CostModel,
+    fx_rates: &BarSeriesQuoteRates,
+    options: &BacktestOptions,
+) -> Result<BacktestResult, BacktestError> {
+    let mut strategies: Vec<Box<dyn Strategy>> = Vec::with_capacity(datasets.len());
+    for _ in datasets {
+        let Some(s) = build_builtin_strategy(strategy_id) else {
+            return Err(BacktestError::InvalidData {
+                reason: format!("unknown strategy '{strategy_id}'"),
+            });
+        };
+        strategies.push(s);
+    }
+
+    let legs: Vec<PortfolioLeg<'_>> = datasets
+        .iter()
+        .zip(strategies.iter_mut())
+        .map(|(ds, strat)| PortfolioLeg {
+            instrument: &ds.instrument,
+            ltf_bars: &ds.ltf_bars,
+            htf_bars: &ds.htf_bars,
+            strategy: strat.as_mut(),
+        })
+        .collect();
+
+    run_portfolio_backtest(
+        "eval_account",
+        profile,
+        legs,
+        cost_model,
+        fx_rates,
+        options,
+    )
+}

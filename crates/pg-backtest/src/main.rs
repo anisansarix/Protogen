@@ -1,31 +1,30 @@
 //! Runnable backtest CLI executing the exact `pg-strategy`, `pg-risk`, and
 //! `pg-compliance` crates against MT5-exported or ProtoGen CSV bar files.
 //!
-//! Usage:
+//! Legacy positional syntax:
 //!   pg-backtest <SYMBOL> <LTF_CSV> <HTF_CSV> <MT5_SERVER_TZ> <london_pullback|asian_sweep>
+//!
+//! Multi-pair / Research / JSON syntax:
+//!   pg-backtest --symbols EURUSD,GBPUSD --strategy asian_sweep --tz Europe/Athens
+//!               [--walk-forward] [--mc-sims 1000] [--research-no-halt] [--json] [--out file.json]
 
 use std::env;
+use std::fs;
 use std::path::Path;
 
-use pg_backtest::{run_single_symbol_backtest, CostModel};
+use pg_backtest::{
+    run_strategy_evaluation, BacktestOptions, LoadedSymbolData, MonteCarloConfig,
+    WalkForwardConfig,
+};
 use pg_core::{InstrumentConfig, PropFirmProfile};
 use pg_data::{load_bars_from_csv_file, Timeframe};
-use pg_strategy::{AsianSweepStrategy, LondonPullbackStrategy, Strategy};
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    if args.len() < 6 {
-        eprintln!(
-            "Usage: pg-backtest <SYMBOL> <LTF_CSV> <HTF_CSV> <MT5_SERVER_TZ> <london_pullback|asian_sweep>"
-        );
+    if args.len() < 2 {
+        print_usage();
         std::process::exit(2);
     }
-
-    let symbol = args[1].to_ascii_uppercase();
-    let ltf_path = Path::new(&args[2]);
-    let htf_path = Path::new(&args[3]);
-    let server_tz = &args[4];
-    let strategy_key = args[5].as_str();
 
     let profile_path = Path::new("config/prop_firms/fundingpips_zero_25k.toml");
     let profile = match PropFirmProfile::from_toml_file(profile_path) {
@@ -36,6 +35,244 @@ fn main() {
         }
     };
 
+    let (datasets, strategy_id, options, wf_cfg, mc_cfg, emit_json, out_path) =
+        if args[1].starts_with("--") {
+            parse_flag_args(&args[1..])
+        } else {
+            parse_positional_args(&args[1..])
+        };
+
+    let report = match run_strategy_evaluation(
+        &strategy_id,
+        &profile,
+        &datasets,
+        &options,
+        wf_cfg,
+        mc_cfg,
+    ) {
+        Ok(r) => r,
+        Err(err) => {
+            eprintln!("backtest evaluation failed: {err}");
+            std::process::exit(1);
+        }
+    };
+
+    let json_text = match serde_json::to_string_pretty(&report) {
+        Ok(j) => j,
+        Err(err) => {
+            eprintln!("failed to serialize report: {err}");
+            std::process::exit(1);
+        }
+    };
+
+    if let Some(p) = out_path {
+        if let Err(err) = fs::write(&p, &json_text) {
+            eprintln!("failed to write report to '{p}': {err}");
+            std::process::exit(1);
+        }
+    }
+
+    if emit_json {
+        println!("{json_text}");
+    } else {
+        let mode = if report.research_only {
+            "RESEARCH-ONLY (compliance halt bypassed)"
+        } else {
+            "COMPLIANCE-ENFORCED"
+        };
+        println!(
+            "=== ProtoGen Evaluation: {:?} / {} [{}] ===",
+            report.symbols, report.strategy_id, mode
+        );
+        let b = &report.baseline_metrics;
+        let s = &report.stress_15x_metrics;
+        println!(
+            "Baseline  -> trades={} wr={} pf={} expR={} net=${} comm=${} swap=${} maxDD={} lossStreak={}",
+            b.total_trades,
+            b.win_rate_pct,
+            b.profit_factor,
+            b.expectancy_r,
+            b.net_pnl_usd,
+            b.total_commission_usd,
+            b.total_swap_usd,
+            b.max_trailing_dd_pct,
+            b.max_losing_streak
+        );
+        println!(
+            "1.5xCost  -> trades={} wr={} pf={} expR={} net=${} maxDD={}",
+            s.total_trades,
+            s.win_rate_pct,
+            s.profit_factor,
+            s.expectancy_r,
+            s.net_pnl_usd,
+            s.max_trailing_dd_pct
+        );
+        println!(
+            "Funnel    -> signals={} approved={} rejected={}",
+            report.signals_generated, report.signals_approved, report.signals_rejected
+        );
+        if let Some(wf) = &report.walk_forward_oos_metrics {
+            println!(
+                "WalkFwd   -> folds={} oos_trades={} wr={} pf={} expR={} maxDD={}",
+                report.walk_forward_folds,
+                wf.total_trades,
+                wf.win_rate_pct,
+                wf.profit_factor,
+                wf.expectancy_r,
+                wf.max_trailing_dd_pct
+            );
+        }
+        if let Some(mc) = &report.monte_carlo {
+            println!(
+                "MonteCarlo-> sims={} survive={} breach={} timeout={} p95DD={} worstStreak={}",
+                mc.simulations,
+                mc.payout_survival_pct,
+                mc.breach_pct,
+                mc.timeout_pct,
+                mc.p95_max_dd_pct,
+                mc.worst_losing_streak
+            );
+        }
+        println!(
+            "Gate      -> demo_approved={} failures={:?}",
+            report.promotion_gate.demo_approved, report.promotion_gate.failures
+        );
+    }
+}
+
+type ParsedCli = (
+    Vec<LoadedSymbolData>,
+    String,
+    BacktestOptions,
+    Option<WalkForwardConfig>,
+    Option<MonteCarloConfig>,
+    bool,
+    Option<String>,
+);
+
+fn parse_positional_args(args: &[String]) -> ParsedCli {
+    if args.len() < 5 {
+        print_usage();
+        std::process::exit(2);
+    }
+    let symbol = args[0].to_ascii_uppercase();
+    let ds = load_symbol_dataset(&symbol, Path::new(&args[1]), Path::new(&args[2]), &args[3]);
+    (
+        vec![ds],
+        args[4].clone(),
+        BacktestOptions::default(),
+        None,
+        None,
+        false,
+        None,
+    )
+}
+
+fn parse_flag_args(args: &[String]) -> ParsedCli {
+    let mut symbols: Vec<String> = Vec::new();
+    let mut strategy = String::from("asian_sweep");
+    let mut tz = String::from("Europe/Athens");
+    let mut data_dir = String::from("data/raw");
+    let mut walk_forward = false;
+    let mut mc_sims: Option<usize> = None;
+    let mut research_no_halt = false;
+    let mut emit_json = false;
+    let mut out_path: Option<String> = None;
+
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--symbols" if i + 1 < args.len() => {
+                symbols = args[i + 1]
+                    .split(',')
+                    .map(|s| s.trim().to_ascii_uppercase())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                i += 2;
+            }
+            "--strategy" if i + 1 < args.len() => {
+                strategy = args[i + 1].clone();
+                i += 2;
+            }
+            "--tz" if i + 1 < args.len() => {
+                tz = args[i + 1].clone();
+                i += 2;
+            }
+            "--data-dir" if i + 1 < args.len() => {
+                data_dir = args[i + 1].clone();
+                i += 2;
+            }
+            "--walk-forward" => {
+                walk_forward = true;
+                i += 1;
+            }
+            "--mc-sims" if i + 1 < args.len() => {
+                mc_sims = args[i + 1].parse::<usize>().ok();
+                i += 2;
+            }
+            "--research-no-halt" => {
+                research_no_halt = true;
+                i += 1;
+            }
+            "--json" => {
+                emit_json = true;
+                i += 1;
+            }
+            "--out" if i + 1 < args.len() => {
+                out_path = Some(args[i + 1].clone());
+                i += 2;
+            }
+            other => {
+                eprintln!("unknown flag '{other}'");
+                print_usage();
+                std::process::exit(2);
+            }
+        }
+    }
+
+    if symbols.is_empty() {
+        eprintln!("--symbols is required");
+        std::process::exit(2);
+    }
+
+    let datasets = symbols
+        .iter()
+        .map(|sym| {
+            let ltf = Path::new(&data_dir).join(format!("{sym}_M15.csv"));
+            let htf = Path::new(&data_dir).join(format!("{sym}_H1.csv"));
+            load_symbol_dataset(sym, &ltf, &htf, &tz)
+        })
+        .collect();
+
+    let options = BacktestOptions {
+        enforce_compliance_halt: !research_no_halt,
+        ..BacktestOptions::default()
+    };
+    let wf_cfg = if walk_forward {
+        Some(WalkForwardConfig {
+            train_bars: 20_000,
+            purge_bars: 96,
+            test_bars: 10_000,
+        })
+    } else {
+        None
+    };
+    let mc_cfg = mc_sims.map(|sims| MonteCarloConfig {
+        simulations: sims,
+        ..MonteCarloConfig::default()
+    });
+
+    (
+        datasets, strategy, options, wf_cfg, mc_cfg, emit_json, out_path,
+    )
+}
+
+fn load_symbol_dataset(
+    symbol: &str,
+    ltf_path: &Path,
+    htf_path: &Path,
+    server_tz: &str,
+) -> LoadedSymbolData {
     let inst_path = format!("config/instruments/{symbol}.toml");
     let instrument = match InstrumentConfig::from_toml_file(Path::new(&inst_path)) {
         Ok(i) => i,
@@ -44,123 +281,29 @@ fn main() {
             std::process::exit(1);
         }
     };
-
-    let ltf_bars = match load_bars_from_csv_file(ltf_path, &symbol, Timeframe::M15, server_tz) {
+    let ltf_bars = match load_bars_from_csv_file(ltf_path, symbol, Timeframe::M15, server_tz) {
         Ok(b) => b,
         Err(err) => {
-            eprintln!("failed to load LTF bars: {err}");
+            eprintln!("failed to load LTF bars '{}': {err}", ltf_path.display());
             std::process::exit(1);
         }
     };
-    let htf_bars = match load_bars_from_csv_file(htf_path, &symbol, Timeframe::H1, server_tz) {
+    let htf_bars = match load_bars_from_csv_file(htf_path, symbol, Timeframe::H1, server_tz) {
         Ok(b) => b,
         Err(err) => {
-            eprintln!("failed to load HTF bars: {err}");
+            eprintln!("failed to load HTF bars '{}': {err}", htf_path.display());
             std::process::exit(1);
         }
     };
-
-    let base_cost = CostModel::default();
-    let stress_cost = base_cost.stressed_15x();
-
-    let mut strat_base: Box<dyn Strategy> = match build_strategy(strategy_key) {
-        Some(s) => s,
-        None => {
-            eprintln!("unknown strategy '{strategy_key}' (use london_pullback or asian_sweep)");
-            std::process::exit(2);
-        }
-    };
-    let mut strat_stress: Box<dyn Strategy> = match build_strategy(strategy_key) {
-        Some(s) => s,
-        None => std::process::exit(2),
-    };
-
-    let base_res = match run_single_symbol_backtest(
-        "backtest_fp_zero",
-        &profile,
-        &instrument,
-        &ltf_bars,
-        &htf_bars,
-        &base_cost,
-        strat_base.as_mut(),
-    ) {
-        Ok(r) => r,
-        Err(err) => {
-            eprintln!("baseline backtest failed: {err}");
-            std::process::exit(1);
-        }
-    };
-
-    let stress_res = match run_single_symbol_backtest(
-        "backtest_fp_zero_stress",
-        &profile,
-        &instrument,
-        &ltf_bars,
-        &htf_bars,
-        &stress_cost,
-        strat_stress.as_mut(),
-    ) {
-        Ok(r) => r,
-        Err(err) => {
-            eprintln!("1.5x cost-stress backtest failed: {err}");
-            std::process::exit(1);
-        }
-    };
-
-    println!("=== ProtoGen Backtest: {symbol} / {strategy_key} ===");
-    println!(
-        "Baseline  -> trades={} wr={} pf={} expR={} net=${} comm=${} swap=${} maxDD={} maxLossStreak={}",
-        base_res.metrics.total_trades,
-        base_res.metrics.win_rate_pct,
-        base_res.metrics.profit_factor,
-        base_res.metrics.expectancy_r,
-        base_res.metrics.net_pnl_usd,
-        base_res.metrics.total_commission_usd,
-        base_res.metrics.total_swap_usd,
-        base_res.metrics.max_trailing_dd_pct,
-        base_res.metrics.max_losing_streak
-    );
-    let d = &base_res.diagnostics;
-    println!(
-        "Data      -> LTF={} ({}..{}) HTF={}",
-        d.ltf_bars,
-        d.first_bar_utc.format("%Y-%m-%d"),
-        d.last_bar_utc.format("%Y-%m-%d"),
-        d.htf_bars
-    );
-    println!(
-        "Funnel    -> signals={} approved={} rejected={} emergencyFlattens={} avgWinR={} avgLossR={}",
-        d.signals_generated,
-        d.signals_approved,
-        d.signals_rejected,
-        d.emergency_flattens,
-        d.avg_win_r,
-        d.avg_loss_r
-    );
-    if let (Some(first), Some(last)) = (d.first_trade_utc, d.last_trade_utc) {
-        println!(
-            "Active    -> {} .. {}",
-            first.format("%Y-%m-%d"),
-            last.format("%Y-%m-%d")
-        );
+    LoadedSymbolData {
+        instrument,
+        ltf_bars,
+        htf_bars,
     }
-    println!("Exits     -> {:?}", d.exit_reasons);
-    println!("Rejects   -> {:?}", d.rejection_reasons);
-    println!(
-        "1.5xCost  -> trades={} wr={} pf={} expR={} net=${} maxDD={}",
-        stress_res.metrics.total_trades,
-        stress_res.metrics.win_rate_pct,
-        stress_res.metrics.profit_factor,
-        stress_res.metrics.expectancy_r,
-        stress_res.metrics.net_pnl_usd,
-        stress_res.metrics.max_trailing_dd_pct
-    );
 }
 
-fn build_strategy(key: &str) -> Option<Box<dyn Strategy>> {
-    match key {
-        "london_pullback" => Some(Box::new(LondonPullbackStrategy::default())),
-        "asian_sweep" => Some(Box::new(AsianSweepStrategy::default())),
-        _ => None,
-    }
+fn print_usage() {
+    eprintln!(
+        "Usage:\n  pg-backtest <SYMBOL> <LTF_CSV> <HTF_CSV> <MT5_SERVER_TZ> <london_pullback|asian_sweep>\n  pg-backtest --symbols EURUSD,GBPUSD --strategy asian_sweep --tz Europe/Athens [--walk-forward] [--mc-sims 1000] [--research-no-halt] [--json] [--out file.json]"
+    );
 }
