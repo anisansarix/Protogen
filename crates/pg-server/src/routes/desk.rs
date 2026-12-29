@@ -42,10 +42,7 @@ pub struct SkipTicketRequest {
 }
 
 /// `GET /api/v1/tickets`
-pub async fn list_tickets(
-    State(state): State<AppState>,
-    Query(q): Query<TicketQuery>,
-) -> Response {
+pub async fn list_tickets(State(state): State<AppState>, Query(q): Query<TicketQuery>) -> Response {
     let Ok(store) = state.store.lock() else {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, "store lock poisoned");
     };

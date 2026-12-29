@@ -128,7 +128,8 @@ impl AppState {
                         .unwrap_or(profile.initial_balance);
                     store.register_qualifying_threshold(&acc.id, init * profile.min_day_profit_pct);
                     if let Ok(None) = store.load_compliance_state(&acc.id) {
-                        if let Ok(state) = AccountComplianceState::new(&acc.id, &profile, Utc::now())
+                        if let Ok(state) =
+                            AccountComplianceState::new(&acc.id, &profile, Utc::now())
                         {
                             let _ = store.save_compliance_state_with_threshold(
                                 &state,

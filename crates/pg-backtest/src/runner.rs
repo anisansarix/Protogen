@@ -128,11 +128,7 @@ pub fn run_strategy_evaluation(
 
     let (wf_metrics, wf_folds_count) = match walk_forward_cfg {
         Some(cfg) => {
-            let min_len = datasets
-                .iter()
-                .map(|d| d.ltf_bars.len())
-                .min()
-                .unwrap_or(0);
+            let min_len = datasets.iter().map(|d| d.ltf_bars.len()).min().unwrap_or(0);
             let folds = build_walk_forward_folds(min_len, cfg);
             let mut oos_trades: Vec<TradeRecord> = Vec::new();
             let mut worst_dd = Decimal::ZERO;
@@ -240,12 +236,5 @@ fn run_for_cost(
         })
         .collect();
 
-    run_portfolio_backtest(
-        "eval_account",
-        profile,
-        legs,
-        cost_model,
-        fx_rates,
-        options,
-    )
+    run_portfolio_backtest("eval_account", profile, legs, cost_model, fx_rates, options)
 }

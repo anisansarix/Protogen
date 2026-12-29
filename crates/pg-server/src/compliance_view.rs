@@ -122,7 +122,8 @@ pub fn build_compliance_summary(
     }
 
     let daily_limit_usd = round_money(working.sod_equity * profile.daily_loss_limit_pct);
-    let daily_loss_room_usd = round_money((daily_limit_usd - decision.daily_loss_used_usd).max(Decimal::ZERO));
+    let daily_loss_room_usd =
+        round_money((daily_limit_usd - decision.daily_loss_used_usd).max(Decimal::ZERO));
     let overall_dd_room_usd =
         round_money((current_equity - decision.trailing_floor_usd).max(Decimal::ZERO));
 

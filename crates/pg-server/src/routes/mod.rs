@@ -28,7 +28,13 @@ pub fn build_router(state: AppState, serve_ui: bool) -> Router {
     ];
     let cors = CorsLayer::new()
         .allow_origin(allowed_origins)
-        .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::PUT, Method::OPTIONS])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PATCH,
+            Method::PUT,
+            Method::OPTIONS,
+        ])
         .allow_headers(Any);
 
     let api = Router::new()
@@ -38,7 +44,10 @@ pub fn build_router(state: AppState, serve_ui: bool) -> Router {
             "/api/v1/accounts",
             get(accounts::list_accounts).post(accounts::create_account),
         )
-        .route("/api/v1/accounts/:account_id", axum::routing::patch(accounts::patch_account))
+        .route(
+            "/api/v1/accounts/:account_id",
+            axum::routing::patch(accounts::patch_account),
+        )
         .route(
             "/api/v1/accounts/:account_id/compliance",
             get(accounts::get_compliance),

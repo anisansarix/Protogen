@@ -443,9 +443,18 @@ mod tests {
         };
         store.save_compliance_state(&state).unwrap();
 
-        assert_eq!(store.load_daily_qualifying("fp_zero_25k_demo", d1).unwrap(), Some(false));
-        assert_eq!(store.load_daily_qualifying("fp_zero_25k_demo", d2).unwrap(), Some(false));
-        assert_eq!(store.load_daily_qualifying("fp_zero_25k_demo", d3).unwrap(), Some(true));
+        assert_eq!(
+            store.load_daily_qualifying("fp_zero_25k_demo", d1).unwrap(),
+            Some(false)
+        );
+        assert_eq!(
+            store.load_daily_qualifying("fp_zero_25k_demo", d2).unwrap(),
+            Some(false)
+        );
+        assert_eq!(
+            store.load_daily_qualifying("fp_zero_25k_demo", d3).unwrap(),
+            Some(true)
+        );
     }
 
     #[test]

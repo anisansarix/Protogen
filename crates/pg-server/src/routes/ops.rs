@@ -62,7 +62,13 @@ pub async fn health(State(state): State<AppState>) -> Response {
             accs.iter()
                 .find_map(|a| store.load_bridge_snapshot(&a.id).ok().flatten())
         })
-        .map(|s| if s.connected { "connected" } else { "disconnected" })
+        .map(|s| {
+            if s.connected {
+                "connected"
+            } else {
+                "disconnected"
+            }
+        })
         .unwrap_or("disconnected");
 
     ok_response(HealthDto {
@@ -139,10 +145,7 @@ pub async fn get_bridge_status(State(state): State<AppState>) -> Response {
 }
 
 /// `GET /api/v1/ops/audit`
-pub async fn get_audit_log(
-    State(state): State<AppState>,
-    Query(q): Query<AuditQuery>,
-) -> Response {
+pub async fn get_audit_log(State(state): State<AppState>, Query(q): Query<AuditQuery>) -> Response {
     let Ok(store) = state.store.lock() else {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, "store lock poisoned");
     };

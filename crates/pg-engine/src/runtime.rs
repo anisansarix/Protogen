@@ -184,7 +184,8 @@ impl LiveRuntime {
         };
         let report = reconcile_startup_state(&snapshot);
         self.telemetry.open_positions = positions;
-        self.orchestrator.apply_reconciliation(&report, store, now_utc)?;
+        self.orchestrator
+            .apply_reconciliation(&report, store, now_utc)?;
         self.telemetry.connected = true;
         self.telemetry.last_heartbeat_utc = Some(now_utc);
 
@@ -332,8 +333,7 @@ mod tests {
                 if n == 0 {
                     break;
                 }
-                let req: BridgeRequest =
-                    pg_mt5_bridge::decode_frame(line.as_bytes()).unwrap();
+                let req: BridgeRequest = pg_mt5_bridge::decode_frame(line.as_bytes()).unwrap();
                 let data = match req.cmd {
                     BridgeCommand::Handshake { .. } => serde_json::json!({
                         "account_login": 90241855,
@@ -415,10 +415,7 @@ mod tests {
         assert!(rt.telemetry.is_demo);
         assert!(rt.telemetry.specs.contains_key("EURUSD"));
         // Europe/Athens summer (EEST = UTC+3): 12:00:00 -> 09:00:00Z
-        let m15 = rt
-            .bars
-            .get(&("EURUSD".to_owned(), Timeframe::M15))
-            .unwrap();
+        let m15 = rt.bars.get(&("EURUSD".to_owned(), Timeframe::M15)).unwrap();
         assert_eq!(m15[0].open_time_utc, now);
 
         rt.on_disconnect("socket closed", &mut store, now).unwrap();

@@ -130,8 +130,12 @@ pub fn run_portfolio_backtest(
         // 1. Accrue overnight swap (incl. 3x Wednesday) on rollover boundary.
         if let Some(pos) = active_by_leg[leg_idx].as_mut() {
             if bar_date > pos.last_rollover_date {
-                let swap =
-                    cost_model.overnight_swap_usd(&inst_clone, pos.direction, pos.lot_size, now_utc);
+                let swap = cost_model.overnight_swap_usd(
+                    &inst_clone,
+                    pos.direction,
+                    pos.lot_size,
+                    now_utc,
+                );
                 pos.accrued_swap_usd += swap;
                 pos.last_rollover_date = bar_date;
             }
@@ -218,8 +222,7 @@ pub fn run_portfolio_backtest(
                     let q_rate = fx_rates
                         .quote_to_usd(pos.quote_currency, now_utc)
                         .unwrap_or(pos.entry_quote_to_usd);
-                    let trade =
-                        close_leg_position(pos, fill, q_rate, now_utc, "emergency_flatten");
+                    let trade = close_leg_position(pos, fill, q_rate, now_utc, "emergency_flatten");
                     balance += trade.net_pnl_usd;
                     trades.push(trade);
                     legs[li].strategy.sync_from_position(None);
@@ -262,8 +265,7 @@ pub fn run_portfolio_backtest(
                         Direction::Long => bar.close - slippage,
                         Direction::Short => bar.close + slippage,
                     };
-                    let trade =
-                        close_leg_position(pos, fill, quote_to_usd, now_utc, "eod_flat");
+                    let trade = close_leg_position(pos, fill, quote_to_usd, now_utc, "eod_flat");
                     balance += trade.net_pnl_usd;
                     trades.push(trade);
                     leg.strategy.sync_from_position(None);

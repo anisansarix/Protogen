@@ -13,8 +13,7 @@ use std::fs;
 use std::path::Path;
 
 use pg_backtest::{
-    run_strategy_evaluation, BacktestOptions, LoadedSymbolData, MonteCarloConfig,
-    WalkForwardConfig,
+    run_strategy_evaluation, BacktestOptions, LoadedSymbolData, MonteCarloConfig, WalkForwardConfig,
 };
 use pg_core::{InstrumentConfig, PropFirmProfile};
 use pg_data::{load_bars_from_csv_file, Timeframe};

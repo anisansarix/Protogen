@@ -55,7 +55,12 @@ fn open_ro(path: &Path) -> Result<Connection, String> {
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .map_err(|err| format!("failed to open read-only SQLite '{}': {err}", path.display()))
+    .map_err(|err| {
+        format!(
+            "failed to open read-only SQLite '{}': {err}",
+            path.display()
+        )
+    })
 }
 
 /// Executes an allowlisted MCP tool with real read-only DB or sandboxed research logic.
@@ -158,7 +163,10 @@ fn load_account_eval(
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .map_err(|e| format!("account '{account_id}' not found: {e}"))?;
-    let profile_path = ctx.config_dir.join("prop_firms").join(format!("{profile_id}.toml"));
+    let profile_path = ctx
+        .config_dir
+        .join("prop_firms")
+        .join(format!("{profile_id}.toml"));
     let profile = PropFirmProfile::from_toml_file(&profile_path).map_err(|e| e.to_string())?;
 
     let (sod_s, hwm_s, locked, profit_locked, date_s): (String, String, i64, i64, String) = conn
@@ -219,23 +227,17 @@ fn load_account_eval(
         DEFAULT_MAX_NEWS_AGE_HOURS,
     );
     let sod = state.sod_equity;
-    let decision = evaluate_compliance(
-        &profile,
-        &mut state,
-        sod,
-        sod,
-        now,
-        None,
-        &news,
-    )
-    .map_err(|e| e.to_string())?;
+    let decision = evaluate_compliance(&profile, &mut state, sod, sod, now, None, &news)
+        .map_err(|e| e.to_string())?;
 
     Ok((name, reset_tz, decision, state, profile, net_exposure))
 }
 
 fn first_account_id(conn: &Connection) -> Result<String, String> {
-    conn.query_row("SELECT id FROM accounts ORDER BY id LIMIT 1", [], |r| r.get(0))
-        .map_err(|_| "no accounts found in SQLite".to_owned())
+    conn.query_row("SELECT id FROM accounts ORDER BY id LIMIT 1", [], |r| {
+        r.get(0)
+    })
+    .map_err(|_| "no accounts found in SQLite".to_owned())
 }
 
 fn handle_account_compliance(args: &Value, ctx: &McpContext) -> Result<Value, String> {
@@ -277,7 +279,11 @@ fn handle_currency_exposure(args: &Value, ctx: &McpContext) -> Result<Value, Str
 
 fn handle_trade_journal(args: &Value, ctx: &McpContext) -> Result<Value, String> {
     let conn = open_ro(&ctx.db_path)?;
-    let days = args.get("days").and_then(Value::as_i64).unwrap_or(30).max(1);
+    let days = args
+        .get("days")
+        .and_then(Value::as_i64)
+        .unwrap_or(30)
+        .max(1);
     let cutoff = (Utc::now() - Duration::days(days)).to_rfc3339();
     let mut stmt = conn
         .prepare(
@@ -315,8 +321,15 @@ fn handle_trade_journal(args: &Value, ctx: &McpContext) -> Result<Value, String>
 
 fn handle_strategy_attribution(args: &Value, ctx: &McpContext) -> Result<Value, String> {
     let conn = open_ro(&ctx.db_path)?;
-    let days = args.get("days").and_then(Value::as_i64).unwrap_or(30).max(1);
-    let group_by = args.get("group_by").and_then(Value::as_str).unwrap_or("pair");
+    let days = args
+        .get("days")
+        .and_then(Value::as_i64)
+        .unwrap_or(30)
+        .max(1);
+    let group_by = args
+        .get("group_by")
+        .and_then(Value::as_str)
+        .unwrap_or("pair");
     let cutoff = (Utc::now() - Duration::days(days)).to_rfc3339();
     let mut stmt = conn
         .prepare(
@@ -349,7 +362,9 @@ fn handle_strategy_attribution(args: &Value, ctx: &McpContext) -> Result<Value, 
         };
         let net = Decimal::from_str(&item.3).unwrap_or(Decimal::ZERO);
         let r = Decimal::from_str(&item.4).unwrap_or(Decimal::ZERO);
-        let e = groups.entry(key).or_insert((0, 0, Decimal::ZERO, Decimal::ZERO));
+        let e = groups
+            .entry(key)
+            .or_insert((0, 0, Decimal::ZERO, Decimal::ZERO));
         e.0 += 1;
         if net > Decimal::ZERO {
             e.1 += 1;
@@ -382,7 +397,11 @@ fn handle_news_calendar(_args: &Value, ctx: &McpContext) -> Result<Value, String
     serde_json::to_value(status).map_err(|e| e.to_string())
 }
 
-fn handle_run_backtest(args: &Value, ctx: &McpContext, walk_forward: bool) -> Result<Value, String> {
+fn handle_run_backtest(
+    args: &Value,
+    ctx: &McpContext,
+    walk_forward: bool,
+) -> Result<Value, String> {
     let strategy_id = args
         .get("strategy_id")
         .and_then(Value::as_str)
@@ -406,7 +425,10 @@ fn handle_run_backtest(args: &Value, ctx: &McpContext, walk_forward: bool) -> Re
     let profile = PropFirmProfile::from_toml_file(&profile_path).map_err(|e| e.to_string())?;
     let mut datasets = Vec::with_capacity(symbols.len());
     for sym in &symbols {
-        let inst_path = ctx.config_dir.join("instruments").join(format!("{sym}.toml"));
+        let inst_path = ctx
+            .config_dir
+            .join("instruments")
+            .join(format!("{sym}.toml"));
         let instrument = InstrumentConfig::from_toml_file(&inst_path).map_err(|e| e.to_string())?;
         let ltf_bars = load_bars_from_csv_file(
             &ctx.raw_data_dir.join(format!("{sym}_M15.csv")),

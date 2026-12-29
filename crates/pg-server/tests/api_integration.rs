@@ -16,12 +16,7 @@ fn test_state() -> (AppState, PathBuf) {
     let _ = std::fs::create_dir_all(&dir);
     let repo_config = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../config");
     let store = SqliteStateStore::open_in_memory().unwrap();
-    let state = AppState::with_dirs(
-        store,
-        repo_config,
-        dir.join("data"),
-        dir.join("snapshots"),
-    );
+    let state = AppState::with_dirs(store, repo_config, dir.join("data"), dir.join("snapshots"));
     state.seed_defaults();
     (state, dir)
 }

@@ -15,7 +15,11 @@ use crate::engine::BacktestError;
 /// Supplies exact quote-currency -> USD conversion multipliers (`1 quote = rate USD`).
 pub trait QuoteToUsdProvider {
     /// Returns the USD value of 1 unit of `quote` currency at `at_utc`.
-    fn quote_to_usd(&self, quote: Currency, at_utc: DateTime<Utc>) -> Result<Decimal, BacktestError>;
+    fn quote_to_usd(
+        &self,
+        quote: Currency,
+        at_utc: DateTime<Utc>,
+    ) -> Result<Decimal, BacktestError>;
 }
 
 /// Static conversion rate table (useful for deterministic unit tests and approximations).

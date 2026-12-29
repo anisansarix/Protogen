@@ -271,13 +271,14 @@ impl LocalBarCatalog {
                     timeframe: timeframe.as_str().to_owned(),
                     reason: format!("invalid volume on line {}: {err}", idx + 1),
                 })?;
-            let spread_points = cols[6]
-                .parse::<i64>()
-                .map_err(|err| DataError::InvalidDataset {
-                    symbol: sym.clone(),
-                    timeframe: timeframe.as_str().to_owned(),
-                    reason: format!("invalid spread on line {}: {err}", idx + 1),
-                })?;
+            let spread_points =
+                cols[6]
+                    .parse::<i64>()
+                    .map_err(|err| DataError::InvalidDataset {
+                        symbol: sym.clone(),
+                        timeframe: timeframe.as_str().to_owned(),
+                        reason: format!("invalid spread on line {}: {err}", idx + 1),
+                    })?;
             out.push(UtcBar::new(
                 sym.clone(),
                 timeframe,

@@ -51,7 +51,10 @@ pub async fn create_account(
         Err(err) => {
             return err_response(
                 StatusCode::BAD_REQUEST,
-                format!("unknown firm_profile_id '{}': {err}", record.firm_profile_id),
+                format!(
+                    "unknown firm_profile_id '{}': {err}",
+                    record.firm_profile_id
+                ),
             );
         }
     };
@@ -74,7 +77,11 @@ pub async fn create_account(
         }
     }
     let _ = store.log_audit_now(&record.id, "account_created", &record.name);
-    state.emit("account", Some(&record.id), serde_json::json!({ "id": record.id }));
+    state.emit(
+        "account",
+        Some(&record.id),
+        serde_json::json!({ "id": record.id }),
+    );
     ok_response(record)
 }
 
@@ -172,10 +179,12 @@ pub fn load_summary(
     state: &AppState,
     account_id: &str,
 ) -> Result<crate::compliance_view::AccountComplianceSummaryDto, (StatusCode, String)> {
-    let store = state
-        .store
-        .lock()
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "store lock poisoned".to_owned()))?;
+    let store = state.store.lock().map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "store lock poisoned".to_owned(),
+        )
+    })?;
     let accounts = store
         .list_accounts()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
@@ -201,7 +210,10 @@ pub fn load_summary(
 
     let (balance, equity, open_positions) = match bridge {
         Some(snap) if snap.connected => {
-            let b = snap.balance.parse::<Decimal>().unwrap_or(comp_state.sod_equity);
+            let b = snap
+                .balance
+                .parse::<Decimal>()
+                .unwrap_or(comp_state.sod_equity);
             let e = snap.equity.parse::<Decimal>().unwrap_or(b);
             let ops: Vec<OpenPosition> =
                 serde_json::from_str(&snap.open_positions_json).unwrap_or_default();
