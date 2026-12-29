@@ -7,10 +7,14 @@ license.workspace = true
 
 [dependencies]
 chrono.workspace = true
+pg-backtest.workspace = true
 pg-compliance.workspace = true
 pg-core.workspace = true
+pg-data.workspace = true
 pg-risk.workspace = true
+rusqlite.workspace = true
 rust_decimal.workspace = true
+rust_decimal_macros.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

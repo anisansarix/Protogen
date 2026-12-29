@@ -2,13 +2,45 @@
 //!
 //! Strictly read-only and sandboxed research tools only (zero open ports,
 //! zero live order-execution tools, zero API keys).
+//!
+//! Usage:
+//!   pg-mcp [--db data/protogen.db] [--config config] [--data-raw data/raw] [--snapshots ops/snapshots]
 
+use std::env;
 use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
 
-use pg_mcp::{dispatch_mcp_request, McpRequest, McpResponse};
+use pg_mcp::{dispatch_mcp_request_with_ctx, McpContext, McpRequest, McpResponse};
 use serde_json::{json, Value};
 
 fn main() {
+    let args: Vec<String> = env::args().collect();
+    let mut ctx = McpContext::default();
+    let mut i = 1usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--db" if i + 1 < args.len() => {
+                ctx.db_path = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--config" if i + 1 < args.len() => {
+                ctx.config_dir = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--data-raw" if i + 1 < args.len() => {
+                ctx.raw_data_dir = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--snapshots" if i + 1 < args.len() => {
+                ctx.snapshots_dir = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            _ => {
+                i += 1;
+            }
+        }
+    }
+
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut out = stdout.lock();
@@ -23,7 +55,7 @@ fn main() {
         }
 
         let response = match serde_json::from_str::<McpRequest>(trimmed) {
-            Ok(req) => dispatch_mcp_request(&req),
+            Ok(req) => dispatch_mcp_request_with_ctx(&req, &ctx),
             Err(err) => McpResponse {
                 jsonrpc: "2.0".to_owned(),
                 id: Value::Null,

@@ -5,7 +5,9 @@
 
 pub mod api;
 pub mod compliance_view;
+pub mod routes;
 pub mod sqlite_store;
+pub mod state;
 pub mod store_v2;
 
 pub use api::{
@@ -13,7 +15,9 @@ pub use api::{
     DEFAULT_BIND_HOST, DEFAULT_PORT, INITIAL_MIGRATION_SQL, MIGRATION_V2_SQL,
 };
 pub use compliance_view::{build_compliance_summary, AccountComplianceSummaryDto};
+pub use routes::build_router;
 pub use sqlite_store::{SqliteStateStore, StoredAccountRecord};
+pub use state::{AppState, ServerEvent};
 pub use store_v2::{
     AttributionBucketDto, BridgeSnapshotRecord, DeploymentRecord, KillSwitchState,
     StoredAuditEvent, StoredBacktestRun, StoredTicketRecord, StoredTradeRecord,

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::brief::McpError;
+use crate::handlers::{execute_allowed_tool, McpContext};
 
 /// Metadata describing an allowed read-only or sandboxed research MCP tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,9 +141,16 @@ pub fn validate_tool_allowed(tool_name: &str) -> Result<&'static ToolSpec, McpEr
         })
 }
 
-/// Dispatches a single MCP JSON-RPC request while enforcing the hard security boundary.
+/// Dispatches a single MCP JSON-RPC request using default repository paths.
 #[must_use]
 pub fn dispatch_mcp_request(req: &McpRequest) -> McpResponse {
+    dispatch_mcp_request_with_ctx(req, &McpContext::default())
+}
+
+/// Dispatches a single MCP JSON-RPC request against an explicit read-only [`McpContext`],
+/// enforcing the hard security boundary before invoking any handler.
+#[must_use]
+pub fn dispatch_mcp_request_with_ctx(req: &McpRequest, ctx: &McpContext) -> McpResponse {
     match req.method.as_str() {
         "initialize" => McpResponse {
             jsonrpc: "2.0".to_owned(),
@@ -177,17 +185,34 @@ pub fn dispatch_mcp_request(req: &McpRequest) -> McpResponse {
         }
         "tools/call" => {
             let tool_name = req.params.get("name").and_then(Value::as_str).unwrap_or("");
+            let args = req
+                .params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
             match validate_tool_allowed(tool_name) {
-                Ok(spec) => McpResponse {
-                    jsonrpc: "2.0".to_owned(),
-                    id: req.id.clone(),
-                    result: Some(json!({
-                        "status": "draft_stub",
-                        "tool": spec.name,
-                        "read_only": spec.read_only,
-                        "note": "Wire to live pg-server / SQLite / DuckDB store when Rust toolchain is active."
-                    })),
-                    error: None,
+                Ok(spec) => match execute_allowed_tool(spec.name, &args, ctx) {
+                    Ok(payload) => McpResponse {
+                        jsonrpc: "2.0".to_owned(),
+                        id: req.id.clone(),
+                        result: Some(json!({
+                            "content": [{
+                                "type": "text",
+                                "text": serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_owned())
+                            }],
+                            "structuredContent": payload
+                        })),
+                        error: None,
+                    },
+                    Err(err_msg) => McpResponse {
+                        jsonrpc: "2.0".to_owned(),
+                        id: req.id.clone(),
+                        result: None,
+                        error: Some(json!({
+                            "code": -32000,
+                            "message": err_msg
+                        })),
+                    },
                 },
                 Err(err) => McpResponse {
                     jsonrpc: "2.0".to_owned(),
