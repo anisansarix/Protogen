@@ -234,6 +234,54 @@ pub struct BrokerDeal {
     pub broker_time_raw: String,
 }
 
+/// Envelope wrapping an unsolicited [`BridgeEvent`] pushed by `ProtoGenBridge.mq5`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BridgeEventEnvelope {
+    /// Discriminator (`"event"`).
+    pub kind: String,
+    /// Wire schema version.
+    pub schema_version: u32,
+    /// Event payload.
+    pub event: BridgeEvent,
+}
+
+/// Unified decoded incoming frame from `ProtoGenBridge.mq5`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BridgeFrame {
+    /// Correlated command response.
+    Response(BridgeResponse),
+    /// Unsolicited event (`heartbeat` or `tick`).
+    Event(BridgeEvent),
+}
+
+/// Decodes a single incoming frame as either a correlated response or an unsolicited event.
+pub fn decode_incoming_frame(frame: &[u8]) -> Result<BridgeFrame, BridgeError> {
+    let val: serde_json::Value = decode_frame(frame)?;
+    let kind = val
+        .get("kind")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    match kind {
+        "response" => {
+            let resp: BridgeResponse =
+                serde_json::from_value(val).map_err(|err| BridgeError::InvalidFrame {
+                    reason: format!("invalid response envelope: {err}"),
+                })?;
+            Ok(BridgeFrame::Response(resp))
+        }
+        "event" => {
+            let env: BridgeEventEnvelope =
+                serde_json::from_value(val).map_err(|err| BridgeError::InvalidFrame {
+                    reason: format!("invalid event envelope: {err}"),
+                })?;
+            Ok(BridgeFrame::Event(env.event))
+        }
+        other => Err(BridgeError::InvalidFrame {
+            reason: format!("unknown incoming frame kind '{other}'"),
+        }),
+    }
+}
+
 /// Encodes any serializable message into a single newline-terminated UTF-8 JSON frame.
 pub fn encode_frame<T: Serialize>(msg: &T) -> Result<Vec<u8>, BridgeError> {
     let mut json = serde_json::to_vec(msg).map_err(|err| BridgeError::InvalidFrame {

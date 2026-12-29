@@ -476,6 +476,16 @@ void HandleReconcileState(const string req_id, const string cmd)
    SendOk(req_id, data);
 }
 
+ENUM_ORDER_TYPE_FILLING ResolveFillingMode(const string symbol)
+{
+   long flags = SymbolInfoInteger(symbol, SYMBOL_FILLING_MODE);
+   if((flags & SYMBOL_FILLING_FOK) == SYMBOL_FILLING_FOK)
+      return ORDER_FILLING_FOK;
+   if((flags & SYMBOL_FILLING_IOC) == SYMBOL_FILLING_IOC)
+      return ORDER_FILLING_IOC;
+   return ORDER_FILLING_RETURN;
+}
+
 void HandleOrderSend(const string req_id, const string cmd)
 {
    if(InpRequireDemo && AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_DEMO)
@@ -541,7 +551,7 @@ void HandleOrderSend(const string req_id, const string cmd)
    req.comment   = "PG:" + StringSubstr(idem_key, 0, 20);
    req.sl        = NormalizeDouble(sl, digits);
    req.tp        = (tp > 0.0) ? NormalizeDouble(tp, digits) : 0.0;
-   req.type_filling = ORDER_FILLING_IOC;
+   req.type_filling = ResolveFillingMode(sym);
 
    if(dir == "long")
    {
@@ -682,7 +692,7 @@ void HandleClosePosition(const string req_id, const string cmd)
    req.volume       = vol;
    req.magic        = (ulong)PositionGetInteger(POSITION_MAGIC);
    req.deviation    = (ulong)InpMaxDeviationPts;
-   req.type_filling = ORDER_FILLING_IOC;
+   req.type_filling = ResolveFillingMode(sym);
    if(pos_type == POSITION_TYPE_BUY)
    {
       req.type  = ORDER_TYPE_SELL;
