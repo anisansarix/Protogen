@@ -23,6 +23,12 @@
 # MQL5 compiled outputs
 *.ex5
 
+# Phase 4 Python ML venv & generated artifacts
+/research/.venv/
+/research/artifacts/*.onnx
+/research/__pycache__/
+/research/src/__pycache__/
+
 # OS / Editor
 .DS_Store
 Thumbs.db

@@ -1,0 +1,18 @@
+[project]
+name = "protogen-research"
+version = "0.1.0"
+description = "Phase 4 CPU-only multi-factor ML research lab (LightGBM/XGBoost -> ONNX) for ProtoGen"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "numpy>=1.26,<3",
+    "pandas>=2.2,<3",
+    "scipy>=1.13",
+    "scikit-learn>=1.5",
+    "lightgbm>=4.5",
+    "xgboost>=2.1",
+    "onnx>=1.16",
+    "onnxmltools>=1.12",
+    "skl2onnx>=1.17",
+    "onnxruntime>=1.19",
+    "tzdata>=2024.1",
+]

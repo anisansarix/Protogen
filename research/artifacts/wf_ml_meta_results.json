@@ -1,0 +1,1281 @@
+{
+  "horizon_bars": 120,
+  "sl_atr_mult": 2.5,
+  "tp_r_mult": 2.4,
+  "all7": {
+    "unfiltered": {
+      "long": {
+        "trades": 3170,
+        "wr": 0.3208,
+        "pf": 1.029,
+        "exp_r": 0.0199,
+        "net_usd": 3946.69,
+        "usd_mo": 27.41,
+        "dd_pct": 0.2074,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "short": {
+        "trades": 2787,
+        "wr": 0.3125,
+        "pf": 0.956,
+        "exp_r": -0.0308,
+        "net_usd": -5362.02,
+        "usd_mo": -37.24,
+        "dd_pct": 0.5218,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      }
+    },
+    "ridge_th0.00": {
+      "long_1x": {
+        "trades": 1627,
+        "wr": 0.3184,
+        "pf": 1.008,
+        "exp_r": 0.0057,
+        "net_usd": 582.07,
+        "usd_mo": 4.04,
+        "dd_pct": 0.2459,
+        "yrs_pos": 8,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 1627,
+        "wr": 0.3141,
+        "pf": 0.979,
+        "exp_r": -0.0144,
+        "net_usd": -1464.85,
+        "usd_mo": -10.17,
+        "dd_pct": 0.2825,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 1627,
+        "wr": 0.3196,
+        "pf": 1.007,
+        "exp_r": 0.0048,
+        "net_usd": 487.34,
+        "usd_mo": 3.38,
+        "dd_pct": 0.2404,
+        "yrs_pos": 8,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 1549,
+        "wr": 0.3209,
+        "pf": 0.963,
+        "exp_r": -0.0257,
+        "net_usd": -2492.34,
+        "usd_mo": -17.31,
+        "dd_pct": 0.306,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 1549,
+        "wr": 0.3196,
+        "pf": 0.944,
+        "exp_r": -0.0392,
+        "net_usd": -3796.87,
+        "usd_mo": -26.37,
+        "dd_pct": 0.3377,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 1549,
+        "wr": 0.3234,
+        "pf": 0.988,
+        "exp_r": -0.0085,
+        "net_usd": -823.27,
+        "usd_mo": -5.72,
+        "dd_pct": 0.2732,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      }
+    },
+    "ridge_th0.08": {
+      "long_1x": {
+        "trades": 872,
+        "wr": 0.3211,
+        "pf": 1.03,
+        "exp_r": 0.0201,
+        "net_usd": 1094.28,
+        "usd_mo": 7.6,
+        "dd_pct": 0.1479,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 872,
+        "wr": 0.3188,
+        "pf": 1.004,
+        "exp_r": 0.0024,
+        "net_usd": 132.8,
+        "usd_mo": 0.92,
+        "dd_pct": 0.1644,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 872,
+        "wr": 0.3222,
+        "pf": 1.02,
+        "exp_r": 0.0139,
+        "net_usd": 756.12,
+        "usd_mo": 5.25,
+        "dd_pct": 0.1455,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 775,
+        "wr": 0.3071,
+        "pf": 0.874,
+        "exp_r": -0.0883,
+        "net_usd": -4278.69,
+        "usd_mo": -29.71,
+        "dd_pct": 0.2246,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 775,
+        "wr": 0.3045,
+        "pf": 0.853,
+        "exp_r": -0.1048,
+        "net_usd": -5074.62,
+        "usd_mo": -35.24,
+        "dd_pct": 0.2541,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 775,
+        "wr": 0.3071,
+        "pf": 0.895,
+        "exp_r": -0.0728,
+        "net_usd": -3526.97,
+        "usd_mo": -24.49,
+        "dd_pct": 0.1945,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      }
+    },
+    "ridge_th0.15": {
+      "long_1x": {
+        "trades": 406,
+        "wr": 0.335,
+        "pf": 1.129,
+        "exp_r": 0.085,
+        "net_usd": 2157.91,
+        "usd_mo": 14.99,
+        "dd_pct": 0.0677,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 406,
+        "wr": 0.33,
+        "pf": 1.091,
+        "exp_r": 0.061,
+        "net_usd": 1547.5,
+        "usd_mo": 10.75,
+        "dd_pct": 0.0692,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 406,
+        "wr": 0.335,
+        "pf": 1.116,
+        "exp_r": 0.0775,
+        "net_usd": 1967.17,
+        "usd_mo": 13.66,
+        "dd_pct": 0.0667,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 318,
+        "wr": 0.3333,
+        "pf": 1.019,
+        "exp_r": 0.0129,
+        "net_usd": 256.13,
+        "usd_mo": 1.78,
+        "dd_pct": 0.0635,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 318,
+        "wr": 0.3333,
+        "pf": 1.007,
+        "exp_r": 0.0045,
+        "net_usd": 89.98,
+        "usd_mo": 0.62,
+        "dd_pct": 0.0657,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 318,
+        "wr": 0.3333,
+        "pf": 1.041,
+        "exp_r": 0.0271,
+        "net_usd": 539.3,
+        "usd_mo": 3.75,
+        "dd_pct": 0.0585,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      }
+    },
+    "lgbm_th0.00": {
+      "long_1x": {
+        "trades": 1500,
+        "wr": 0.3293,
+        "pf": 1.072,
+        "exp_r": 0.0481,
+        "net_usd": 4505.56,
+        "usd_mo": 31.29,
+        "dd_pct": 0.1307,
+        "yrs_pos": 8,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 1500,
+        "wr": 0.3253,
+        "pf": 1.036,
+        "exp_r": 0.0248,
+        "net_usd": 2321.64,
+        "usd_mo": 16.12,
+        "dd_pct": 0.17,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 1500,
+        "wr": 0.3293,
+        "pf": 1.058,
+        "exp_r": 0.0389,
+        "net_usd": 3647.16,
+        "usd_mo": 25.33,
+        "dd_pct": 0.1417,
+        "yrs_pos": 8,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 1537,
+        "wr": 0.3103,
+        "pf": 0.941,
+        "exp_r": -0.0414,
+        "net_usd": -3979.92,
+        "usd_mo": -27.64,
+        "dd_pct": 0.3134,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 1537,
+        "wr": 0.3084,
+        "pf": 0.919,
+        "exp_r": -0.0577,
+        "net_usd": -5543.4,
+        "usd_mo": -38.5,
+        "dd_pct": 0.3508,
+        "yrs_pos": 4,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 1537,
+        "wr": 0.311,
+        "pf": 0.963,
+        "exp_r": -0.0258,
+        "net_usd": -2474.5,
+        "usd_mo": -17.18,
+        "dd_pct": 0.2986,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      }
+    },
+    "lgbm_th0.08": {
+      "long_1x": {
+        "trades": 908,
+        "wr": 0.3216,
+        "pf": 1.029,
+        "exp_r": 0.0195,
+        "net_usd": 1104.61,
+        "usd_mo": 7.67,
+        "dd_pct": 0.1188,
+        "yrs_pos": 8,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 908,
+        "wr": 0.3194,
+        "pf": 1.004,
+        "exp_r": 0.0031,
+        "net_usd": 174.43,
+        "usd_mo": 1.21,
+        "dd_pct": 0.1214,
+        "yrs_pos": 8,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 908,
+        "wr": 0.3216,
+        "pf": 1.012,
+        "exp_r": 0.0083,
+        "net_usd": 470.52,
+        "usd_mo": 3.27,
+        "dd_pct": 0.125,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 890,
+        "wr": 0.3236,
+        "pf": 1.013,
+        "exp_r": 0.009,
+        "net_usd": 499.87,
+        "usd_mo": 3.47,
+        "dd_pct": 0.1571,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 890,
+        "wr": 0.3236,
+        "pf": 1.0,
+        "exp_r": -0.0002,
+        "net_usd": -13.2,
+        "usd_mo": -0.09,
+        "dd_pct": 0.1654,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 890,
+        "wr": 0.327,
+        "pf": 1.032,
+        "exp_r": 0.0213,
+        "net_usd": 1186.35,
+        "usd_mo": 8.24,
+        "dd_pct": 0.1377,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      }
+    },
+    "lgbm_th0.15": {
+      "long_1x": {
+        "trades": 509,
+        "wr": 0.3006,
+        "pf": 0.932,
+        "exp_r": -0.0469,
+        "net_usd": -1492.79,
+        "usd_mo": -10.37,
+        "dd_pct": 0.1224,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 509,
+        "wr": 0.2986,
+        "pf": 0.92,
+        "exp_r": -0.0556,
+        "net_usd": -1767.98,
+        "usd_mo": -12.28,
+        "dd_pct": 0.1246,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 509,
+        "wr": 0.2986,
+        "pf": 0.913,
+        "exp_r": -0.0609,
+        "net_usd": -1937.53,
+        "usd_mo": -13.46,
+        "dd_pct": 0.1242,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 488,
+        "wr": 0.3094,
+        "pf": 0.955,
+        "exp_r": -0.0311,
+        "net_usd": -947.26,
+        "usd_mo": -6.58,
+        "dd_pct": 0.1632,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 488,
+        "wr": 0.3094,
+        "pf": 0.943,
+        "exp_r": -0.0396,
+        "net_usd": -1207.56,
+        "usd_mo": -8.39,
+        "dd_pct": 0.1688,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 488,
+        "wr": 0.3135,
+        "pf": 0.963,
+        "exp_r": -0.0251,
+        "net_usd": -764.67,
+        "usd_mo": -5.31,
+        "dd_pct": 0.1526,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      }
+    },
+    "xgb_th0.00": {
+      "long_1x": {
+        "trades": 1496,
+        "wr": 0.3255,
+        "pf": 1.05,
+        "exp_r": 0.0337,
+        "net_usd": 3147.03,
+        "usd_mo": 21.85,
+        "dd_pct": 0.1488,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 1496,
+        "wr": 0.3209,
+        "pf": 1.012,
+        "exp_r": 0.0086,
+        "net_usd": 801.27,
+        "usd_mo": 5.56,
+        "dd_pct": 0.1598,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 1496,
+        "wr": 0.3255,
+        "pf": 1.036,
+        "exp_r": 0.0243,
+        "net_usd": 2270.17,
+        "usd_mo": 15.77,
+        "dd_pct": 0.1599,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 1509,
+        "wr": 0.3068,
+        "pf": 0.924,
+        "exp_r": -0.0533,
+        "net_usd": -5022.86,
+        "usd_mo": -34.88,
+        "dd_pct": 0.3462,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 1509,
+        "wr": 0.3062,
+        "pf": 0.908,
+        "exp_r": -0.0651,
+        "net_usd": -6141.46,
+        "usd_mo": -42.65,
+        "dd_pct": 0.3732,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 1509,
+        "wr": 0.3082,
+        "pf": 0.945,
+        "exp_r": -0.0382,
+        "net_usd": -3604.84,
+        "usd_mo": -25.03,
+        "dd_pct": 0.3183,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      }
+    },
+    "xgb_th0.08": {
+      "long_1x": {
+        "trades": 901,
+        "wr": 0.323,
+        "pf": 1.037,
+        "exp_r": 0.0253,
+        "net_usd": 1426.77,
+        "usd_mo": 9.91,
+        "dd_pct": 0.126,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 901,
+        "wr": 0.3208,
+        "pf": 1.013,
+        "exp_r": 0.0091,
+        "net_usd": 510.41,
+        "usd_mo": 3.54,
+        "dd_pct": 0.1471,
+        "yrs_pos": 4,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 901,
+        "wr": 0.323,
+        "pf": 1.021,
+        "exp_r": 0.0142,
+        "net_usd": 798.16,
+        "usd_mo": 5.54,
+        "dd_pct": 0.1311,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 873,
+        "wr": 0.3162,
+        "pf": 0.965,
+        "exp_r": -0.0238,
+        "net_usd": -1297.18,
+        "usd_mo": -9.01,
+        "dd_pct": 0.2362,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 873,
+        "wr": 0.315,
+        "pf": 0.949,
+        "exp_r": -0.0356,
+        "net_usd": -1943.58,
+        "usd_mo": -13.5,
+        "dd_pct": 0.2502,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 873,
+        "wr": 0.3184,
+        "pf": 0.983,
+        "exp_r": -0.0113,
+        "net_usd": -617.53,
+        "usd_mo": -4.29,
+        "dd_pct": 0.218,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      }
+    },
+    "xgb_th0.15": {
+      "long_1x": {
+        "trades": 518,
+        "wr": 0.3127,
+        "pf": 0.997,
+        "exp_r": -0.0019,
+        "net_usd": -61.38,
+        "usd_mo": -0.43,
+        "dd_pct": 0.1044,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 518,
+        "wr": 0.3108,
+        "pf": 0.976,
+        "exp_r": -0.0167,
+        "net_usd": -539.83,
+        "usd_mo": -3.75,
+        "dd_pct": 0.1173,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 518,
+        "wr": 0.3127,
+        "pf": 0.981,
+        "exp_r": -0.0133,
+        "net_usd": -429.29,
+        "usd_mo": -2.98,
+        "dd_pct": 0.1119,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 473,
+        "wr": 0.3383,
+        "pf": 1.059,
+        "exp_r": 0.0391,
+        "net_usd": 1155.26,
+        "usd_mo": 8.02,
+        "dd_pct": 0.0885,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 473,
+        "wr": 0.3362,
+        "pf": 1.038,
+        "exp_r": 0.0254,
+        "net_usd": 751.26,
+        "usd_mo": 5.22,
+        "dd_pct": 0.0992,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 473,
+        "wr": 0.3404,
+        "pf": 1.07,
+        "exp_r": 0.0459,
+        "net_usd": 1355.46,
+        "usd_mo": 9.41,
+        "dd_pct": 0.0782,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      }
+    }
+  },
+  "jpy_gold": {
+    "unfiltered": {
+      "long": {
+        "trades": 1868,
+        "wr": 0.3522,
+        "pf": 1.213,
+        "exp_r": 0.1373,
+        "net_usd": 16032.76,
+        "usd_mo": 111.34,
+        "dd_pct": 0.0955,
+        "yrs_pos": 10,
+        "tot_yrs": 12
+      },
+      "short": {
+        "trades": 1498,
+        "wr": 0.3051,
+        "pf": 0.916,
+        "exp_r": -0.0596,
+        "net_usd": -5583.8,
+        "usd_mo": -38.78,
+        "dd_pct": 0.3957,
+        "yrs_pos": 4,
+        "tot_yrs": 12
+      }
+    },
+    "ridge_th0.00": {
+      "long_1x": {
+        "trades": 1479,
+        "wr": 0.3455,
+        "pf": 1.168,
+        "exp_r": 0.1096,
+        "net_usd": 10131.24,
+        "usd_mo": 70.36,
+        "dd_pct": 0.1052,
+        "yrs_pos": 9,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 1479,
+        "wr": 0.3414,
+        "pf": 1.133,
+        "exp_r": 0.0882,
+        "net_usd": 8149.48,
+        "usd_mo": 56.59,
+        "dd_pct": 0.1074,
+        "yrs_pos": 9,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 1479,
+        "wr": 0.3435,
+        "pf": 1.148,
+        "exp_r": 0.0975,
+        "net_usd": 9008.76,
+        "usd_mo": 62.56,
+        "dd_pct": 0.1066,
+        "yrs_pos": 9,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 851,
+        "wr": 0.2996,
+        "pf": 0.871,
+        "exp_r": -0.0925,
+        "net_usd": -4921.42,
+        "usd_mo": -34.18,
+        "dd_pct": 0.3188,
+        "yrs_pos": 3,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 851,
+        "wr": 0.2985,
+        "pf": 0.856,
+        "exp_r": -0.1044,
+        "net_usd": -5550.99,
+        "usd_mo": -38.55,
+        "dd_pct": 0.3412,
+        "yrs_pos": 3,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 851,
+        "wr": 0.3043,
+        "pf": 0.916,
+        "exp_r": -0.0587,
+        "net_usd": -3121.97,
+        "usd_mo": -21.68,
+        "dd_pct": 0.2543,
+        "yrs_pos": 4,
+        "tot_yrs": 12
+      }
+    },
+    "ridge_th0.08": {
+      "long_1x": {
+        "trades": 1166,
+        "wr": 0.3465,
+        "pf": 1.168,
+        "exp_r": 0.1087,
+        "net_usd": 7924.26,
+        "usd_mo": 55.03,
+        "dd_pct": 0.1121,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 1166,
+        "wr": 0.3422,
+        "pf": 1.135,
+        "exp_r": 0.0884,
+        "net_usd": 6439.5,
+        "usd_mo": 44.72,
+        "dd_pct": 0.1238,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 1166,
+        "wr": 0.3473,
+        "pf": 1.142,
+        "exp_r": 0.0934,
+        "net_usd": 6809.86,
+        "usd_mo": 47.29,
+        "dd_pct": 0.1168,
+        "yrs_pos": 8,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 536,
+        "wr": 0.2948,
+        "pf": 0.847,
+        "exp_r": -0.1108,
+        "net_usd": -3710.26,
+        "usd_mo": -25.77,
+        "dd_pct": 0.2004,
+        "yrs_pos": 2,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 536,
+        "wr": 0.2948,
+        "pf": 0.837,
+        "exp_r": -0.1187,
+        "net_usd": -3976.48,
+        "usd_mo": -27.61,
+        "dd_pct": 0.2086,
+        "yrs_pos": 2,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 536,
+        "wr": 0.2966,
+        "pf": 0.885,
+        "exp_r": -0.0814,
+        "net_usd": -2727.57,
+        "usd_mo": -18.94,
+        "dd_pct": 0.1657,
+        "yrs_pos": 3,
+        "tot_yrs": 12
+      }
+    },
+    "ridge_th0.15": {
+      "long_1x": {
+        "trades": 823,
+        "wr": 0.3354,
+        "pf": 1.112,
+        "exp_r": 0.0732,
+        "net_usd": 3765.65,
+        "usd_mo": 26.15,
+        "dd_pct": 0.0865,
+        "yrs_pos": 9,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 823,
+        "wr": 0.3317,
+        "pf": 1.075,
+        "exp_r": 0.05,
+        "net_usd": 2569.64,
+        "usd_mo": 17.84,
+        "dd_pct": 0.0977,
+        "yrs_pos": 8,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 823,
+        "wr": 0.3366,
+        "pf": 1.079,
+        "exp_r": 0.0528,
+        "net_usd": 2718.26,
+        "usd_mo": 18.88,
+        "dd_pct": 0.092,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 267,
+        "wr": 0.3184,
+        "pf": 0.941,
+        "exp_r": -0.0407,
+        "net_usd": -679.15,
+        "usd_mo": -4.72,
+        "dd_pct": 0.0961,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 267,
+        "wr": 0.3184,
+        "pf": 0.93,
+        "exp_r": -0.0486,
+        "net_usd": -810.37,
+        "usd_mo": -5.63,
+        "dd_pct": 0.1003,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 267,
+        "wr": 0.3184,
+        "pf": 0.972,
+        "exp_r": -0.019,
+        "net_usd": -317.43,
+        "usd_mo": -2.2,
+        "dd_pct": 0.0829,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      }
+    },
+    "lgbm_th0.00": {
+      "long_1x": {
+        "trades": 1321,
+        "wr": 0.3407,
+        "pf": 1.134,
+        "exp_r": 0.0879,
+        "net_usd": 7254.03,
+        "usd_mo": 50.38,
+        "dd_pct": 0.0986,
+        "yrs_pos": 8,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 1321,
+        "wr": 0.3391,
+        "pf": 1.109,
+        "exp_r": 0.0722,
+        "net_usd": 5962.28,
+        "usd_mo": 41.4,
+        "dd_pct": 0.1031,
+        "yrs_pos": 8,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 1321,
+        "wr": 0.3391,
+        "pf": 1.109,
+        "exp_r": 0.0722,
+        "net_usd": 5960.7,
+        "usd_mo": 41.39,
+        "dd_pct": 0.1031,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 753,
+        "wr": 0.3094,
+        "pf": 0.906,
+        "exp_r": -0.0666,
+        "net_usd": -3134.38,
+        "usd_mo": -21.77,
+        "dd_pct": 0.2009,
+        "yrs_pos": 4,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 753,
+        "wr": 0.3081,
+        "pf": 0.896,
+        "exp_r": -0.0744,
+        "net_usd": -3503.17,
+        "usd_mo": -24.33,
+        "dd_pct": 0.2079,
+        "yrs_pos": 4,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 753,
+        "wr": 0.3108,
+        "pf": 0.952,
+        "exp_r": -0.0329,
+        "net_usd": -1548.27,
+        "usd_mo": -10.75,
+        "dd_pct": 0.1607,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      }
+    },
+    "lgbm_th0.08": {
+      "long_1x": {
+        "trades": 996,
+        "wr": 0.3283,
+        "pf": 1.079,
+        "exp_r": 0.0526,
+        "net_usd": 3272.81,
+        "usd_mo": 22.73,
+        "dd_pct": 0.0906,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 996,
+        "wr": 0.3253,
+        "pf": 1.054,
+        "exp_r": 0.0366,
+        "net_usd": 2276.13,
+        "usd_mo": 15.81,
+        "dd_pct": 0.0927,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 996,
+        "wr": 0.3293,
+        "pf": 1.052,
+        "exp_r": 0.035,
+        "net_usd": 2180.9,
+        "usd_mo": 15.15,
+        "dd_pct": 0.0953,
+        "yrs_pos": 8,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 492,
+        "wr": 0.3089,
+        "pf": 0.915,
+        "exp_r": -0.0601,
+        "net_usd": -1847.81,
+        "usd_mo": -12.83,
+        "dd_pct": 0.1504,
+        "yrs_pos": 3,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 492,
+        "wr": 0.3069,
+        "pf": 0.904,
+        "exp_r": -0.0678,
+        "net_usd": -2084.8,
+        "usd_mo": -14.48,
+        "dd_pct": 0.1571,
+        "yrs_pos": 3,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 492,
+        "wr": 0.3089,
+        "pf": 0.955,
+        "exp_r": -0.0308,
+        "net_usd": -947.51,
+        "usd_mo": -6.58,
+        "dd_pct": 0.1176,
+        "yrs_pos": 3,
+        "tot_yrs": 12
+      }
+    },
+    "lgbm_th0.15": {
+      "long_1x": {
+        "trades": 670,
+        "wr": 0.3403,
+        "pf": 1.106,
+        "exp_r": 0.0696,
+        "net_usd": 2915.41,
+        "usd_mo": 20.25,
+        "dd_pct": 0.0702,
+        "yrs_pos": 8,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 670,
+        "wr": 0.3373,
+        "pf": 1.086,
+        "exp_r": 0.0573,
+        "net_usd": 2400.3,
+        "usd_mo": 16.67,
+        "dd_pct": 0.0715,
+        "yrs_pos": 8,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 670,
+        "wr": 0.3403,
+        "pf": 1.08,
+        "exp_r": 0.053,
+        "net_usd": 2220.91,
+        "usd_mo": 15.42,
+        "dd_pct": 0.0711,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 295,
+        "wr": 0.3424,
+        "pf": 1.049,
+        "exp_r": 0.0327,
+        "net_usd": 602.13,
+        "usd_mo": 4.18,
+        "dd_pct": 0.0925,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 295,
+        "wr": 0.3424,
+        "pf": 1.038,
+        "exp_r": 0.0251,
+        "net_usd": 462.0,
+        "usd_mo": 3.21,
+        "dd_pct": 0.096,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 295,
+        "wr": 0.3424,
+        "pf": 1.088,
+        "exp_r": 0.057,
+        "net_usd": 1050.08,
+        "usd_mo": 7.29,
+        "dd_pct": 0.0744,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      }
+    },
+    "xgb_th0.00": {
+      "long_1x": {
+        "trades": 1317,
+        "wr": 0.3402,
+        "pf": 1.149,
+        "exp_r": 0.0974,
+        "net_usd": 8014.48,
+        "usd_mo": 55.66,
+        "dd_pct": 0.0822,
+        "yrs_pos": 9,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 1317,
+        "wr": 0.3386,
+        "pf": 1.124,
+        "exp_r": 0.0819,
+        "net_usd": 6742.04,
+        "usd_mo": 46.82,
+        "dd_pct": 0.0851,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 1317,
+        "wr": 0.3402,
+        "pf": 1.124,
+        "exp_r": 0.0824,
+        "net_usd": 6783.07,
+        "usd_mo": 47.1,
+        "dd_pct": 0.0871,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 738,
+        "wr": 0.3117,
+        "pf": 0.918,
+        "exp_r": -0.0581,
+        "net_usd": -2681.68,
+        "usd_mo": -18.62,
+        "dd_pct": 0.187,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 738,
+        "wr": 0.3089,
+        "pf": 0.901,
+        "exp_r": -0.0705,
+        "net_usd": -3252.64,
+        "usd_mo": -22.59,
+        "dd_pct": 0.2078,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 738,
+        "wr": 0.3144,
+        "pf": 0.965,
+        "exp_r": -0.0238,
+        "net_usd": -1099.32,
+        "usd_mo": -7.63,
+        "dd_pct": 0.1339,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      }
+    },
+    "xgb_th0.08": {
+      "long_1x": {
+        "trades": 1000,
+        "wr": 0.33,
+        "pf": 1.077,
+        "exp_r": 0.0513,
+        "net_usd": 3205.68,
+        "usd_mo": 22.26,
+        "dd_pct": 0.1036,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 1000,
+        "wr": 0.327,
+        "pf": 1.053,
+        "exp_r": 0.0355,
+        "net_usd": 2219.77,
+        "usd_mo": 15.42,
+        "dd_pct": 0.1057,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 1000,
+        "wr": 0.33,
+        "pf": 1.048,
+        "exp_r": 0.0322,
+        "net_usd": 2011.29,
+        "usd_mo": 13.97,
+        "dd_pct": 0.1092,
+        "yrs_pos": 6,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 498,
+        "wr": 0.3213,
+        "pf": 0.965,
+        "exp_r": -0.0246,
+        "net_usd": -765.09,
+        "usd_mo": -5.31,
+        "dd_pct": 0.1478,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 498,
+        "wr": 0.3213,
+        "pf": 0.954,
+        "exp_r": -0.0324,
+        "net_usd": -1008.31,
+        "usd_mo": -7.0,
+        "dd_pct": 0.1538,
+        "yrs_pos": 5,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 498,
+        "wr": 0.3213,
+        "pf": 1.007,
+        "exp_r": 0.0046,
+        "net_usd": 144.11,
+        "usd_mo": 1.0,
+        "dd_pct": 0.1159,
+        "yrs_pos": 7,
+        "tot_yrs": 12
+      }
+    },
+    "xgb_th0.15": {
+      "long_1x": {
+        "trades": 699,
+        "wr": 0.3376,
+        "pf": 1.129,
+        "exp_r": 0.0852,
+        "net_usd": 3722.28,
+        "usd_mo": 25.85,
+        "dd_pct": 0.0725,
+        "yrs_pos": 8,
+        "tot_yrs": 12
+      },
+      "long_15x": {
+        "trades": 699,
+        "wr": 0.3333,
+        "pf": 1.095,
+        "exp_r": 0.0637,
+        "net_usd": 2781.3,
+        "usd_mo": 19.31,
+        "dd_pct": 0.0737,
+        "yrs_pos": 8,
+        "tot_yrs": 12
+      },
+      "long_noswap": {
+        "trades": 699,
+        "wr": 0.3376,
+        "pf": 1.099,
+        "exp_r": 0.066,
+        "net_usd": 2884.41,
+        "usd_mo": 20.03,
+        "dd_pct": 0.0751,
+        "yrs_pos": 8,
+        "tot_yrs": 12
+      },
+      "short_1x": {
+        "trades": 307,
+        "wr": 0.329,
+        "pf": 1.02,
+        "exp_r": 0.0138,
+        "net_usd": 264.41,
+        "usd_mo": 1.84,
+        "dd_pct": 0.1212,
+        "yrs_pos": 4,
+        "tot_yrs": 12
+      },
+      "short_15x": {
+        "trades": 307,
+        "wr": 0.3257,
+        "pf": 0.993,
+        "exp_r": -0.0049,
+        "net_usd": -93.42,
+        "usd_mo": -0.65,
+        "dd_pct": 0.1334,
+        "yrs_pos": 4,
+        "tot_yrs": 12
+      },
+      "short_noswap": {
+        "trades": 307,
+        "wr": 0.329,
+        "pf": 1.057,
+        "exp_r": 0.0379,
+        "net_usd": 726.38,
+        "usd_mo": 5.04,
+        "dd_pct": 0.1021,
+        "yrs_pos": 4,
+        "tot_yrs": 12
+      }
+    }
+  }
+}

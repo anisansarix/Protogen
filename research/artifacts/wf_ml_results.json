@@ -1,0 +1,5646 @@
+{
+  "feature_count": 66,
+  "features": [
+    "ret_z_3h",
+    "ret_z_6h",
+    "ret_z_12h",
+    "ret_z_24h",
+    "ret_z_72h",
+    "ret_z_168h",
+    "ret_z_336h",
+    "ema20_dist_atr",
+    "ema50_dist_atr",
+    "ema200_dist_atr",
+    "ema50_200_spread_atr",
+    "ema20_slope_atr",
+    "atr_pct_rank_120",
+    "atr_pct_rank_240",
+    "atr_ratio_10_60",
+    "atr_ratio_14_120",
+    "atr_ratio_14_50",
+    "rvol_ratio_24_120",
+    "vol_of_vol_120",
+    "er_12",
+    "er_24",
+    "er_72",
+    "rsi_14",
+    "bb_pos_20",
+    "bb_width_rank_120",
+    "donchian_pos_24",
+    "donchian_break_up_24",
+    "donchian_break_dn_24",
+    "donchian_pos_55",
+    "donchian_break_up_55",
+    "donchian_break_dn_55",
+    "donchian_pos_120",
+    "donchian_break_up_120",
+    "donchian_break_dn_120",
+    "candle_body_signed",
+    "upper_wick_ratio",
+    "lower_wick_ratio",
+    "bar_range_atr",
+    "spread_atr_ratio",
+    "dist_pdh_atr",
+    "dist_pdl_atr",
+    "dist_pdc_atr",
+    "lon_hour_sin",
+    "lon_hour_cos",
+    "ny_hour_sin",
+    "ny_hour_cos",
+    "dow_sin",
+    "dow_cos",
+    "is_london",
+    "is_ny",
+    "is_overlap",
+    "is_tokyo",
+    "is_wed_pre_rollover",
+    "usd_strength_6h",
+    "jpy_strength_6h",
+    "risk_on_6h",
+    "usd_strength_24h",
+    "jpy_strength_24h",
+    "risk_on_24h",
+    "usd_strength_72h",
+    "jpy_strength_72h",
+    "risk_on_72h",
+    "fx_dispersion_24h",
+    "pair_minus_usd_24h",
+    "pair_minus_jpy_24h",
+    "symbol_id"
+  ],
+  "models": {
+    "ridge": {
+      "oos_ic_long_noswap": 0.01529,
+      "oos_ic_short_noswap": 0.00037,
+      "thresholds": {
+        "0.00": {
+          "noswap": {
+            "trades": 22577,
+            "trades_per_month": 156.8,
+            "wr": 0.3604,
+            "pf": 0.959,
+            "exp_r": -0.0262,
+            "net_usd": -37002.35,
+            "usd_per_month": -256.96,
+            "usd_per_trading_day": -12.24,
+            "max_dd_pct": 1.6383,
+            "long_trades": 10879,
+            "short_trades": 11698,
+            "years_positive": 4,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 3151,
+                "wr": 0.3513,
+                "pf": 0.92,
+                "net_usd": -10495.48
+              },
+              "EURJPY": {
+                "trades": 3318,
+                "wr": 0.3647,
+                "pf": 0.98,
+                "net_usd": -2933.3
+              },
+              "EURUSD": {
+                "trades": 3042,
+                "wr": 0.36,
+                "pf": 0.93,
+                "net_usd": -8060.21
+              },
+              "GBPJPY": {
+                "trades": 3325,
+                "wr": 0.3729,
+                "pf": 1.02,
+                "net_usd": 2660.2
+              },
+              "GBPUSD": {
+                "trades": 3126,
+                "wr": 0.3548,
+                "pf": 0.94,
+                "net_usd": -7082.38
+              },
+              "USDJPY": {
+                "trades": 3330,
+                "wr": 0.3628,
+                "pf": 0.95,
+                "net_usd": -6569.73
+              },
+              "XAUUSD": {
+                "trades": 3285,
+                "wr": 0.3553,
+                "pf": 0.97,
+                "net_usd": -4521.45
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1874,
+                "pf": 0.97,
+                "net_usd": -1938.17
+              },
+              "2016": {
+                "trades": 1905,
+                "pf": 1.02,
+                "net_usd": 1111.39
+              },
+              "2017": {
+                "trades": 1891,
+                "pf": 0.97,
+                "net_usd": -2173.21
+              },
+              "2018": {
+                "trades": 1843,
+                "pf": 1.02,
+                "net_usd": 1794.42
+              },
+              "2019": {
+                "trades": 1748,
+                "pf": 1.03,
+                "net_usd": 1728.89
+              },
+              "2020": {
+                "trades": 1870,
+                "pf": 0.94,
+                "net_usd": -4397.65
+              },
+              "2021": {
+                "trades": 1898,
+                "pf": 0.84,
+                "net_usd": -12411.65
+              },
+              "2022": {
+                "trades": 1902,
+                "pf": 0.94,
+                "net_usd": -4263.67
+              },
+              "2023": {
+                "trades": 1919,
+                "pf": 1.0,
+                "net_usd": 183.23
+              },
+              "2024": {
+                "trades": 1962,
+                "pf": 0.97,
+                "net_usd": -2250.73
+              },
+              "2025": {
+                "trades": 1901,
+                "pf": 0.99,
+                "net_usd": -790.4
+              },
+              "2026": {
+                "trades": 1864,
+                "pf": 0.82,
+                "net_usd": -13594.79
+              }
+            }
+          },
+          "real_1x": {
+            "trades": 22577,
+            "trades_per_month": 156.8,
+            "wr": 0.3592,
+            "pf": 0.944,
+            "exp_r": -0.0358,
+            "net_usd": -50531.51,
+            "usd_per_month": -350.91,
+            "usd_per_trading_day": -16.71,
+            "max_dd_pct": 2.0539,
+            "long_trades": 10879,
+            "short_trades": 11698,
+            "years_positive": 1,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 3151,
+                "wr": 0.3507,
+                "pf": 0.9,
+                "net_usd": -12472.34
+              },
+              "EURJPY": {
+                "trades": 3318,
+                "wr": 0.3641,
+                "pf": 0.97,
+                "net_usd": -4600.41
+              },
+              "EURUSD": {
+                "trades": 3042,
+                "wr": 0.3586,
+                "pf": 0.92,
+                "net_usd": -9712.39
+              },
+              "GBPJPY": {
+                "trades": 3325,
+                "wr": 0.3729,
+                "pf": 1.01,
+                "net_usd": 1451.59
+              },
+              "GBPUSD": {
+                "trades": 3126,
+                "wr": 0.3544,
+                "pf": 0.93,
+                "net_usd": -8702.8
+              },
+              "USDJPY": {
+                "trades": 3330,
+                "wr": 0.358,
+                "pf": 0.93,
+                "net_usd": -8852.25
+              },
+              "XAUUSD": {
+                "trades": 3285,
+                "wr": 0.3546,
+                "pf": 0.94,
+                "net_usd": -7642.91
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1874,
+                "pf": 0.96,
+                "net_usd": -3074.57
+              },
+              "2016": {
+                "trades": 1905,
+                "pf": 1.0,
+                "net_usd": -50.52
+              },
+              "2017": {
+                "trades": 1891,
+                "pf": 0.95,
+                "net_usd": -3481.5
+              },
+              "2018": {
+                "trades": 1843,
+                "pf": 1.0,
+                "net_usd": 200.77
+              },
+              "2019": {
+                "trades": 1748,
+                "pf": 1.0,
+                "net_usd": -138.43
+              },
+              "2020": {
+                "trades": 1870,
+                "pf": 0.93,
+                "net_usd": -5509.42
+              },
+              "2021": {
+                "trades": 1898,
+                "pf": 0.82,
+                "net_usd": -14238.93
+              },
+              "2022": {
+                "trades": 1902,
+                "pf": 0.93,
+                "net_usd": -5371.81
+              },
+              "2023": {
+                "trades": 1919,
+                "pf": 0.99,
+                "net_usd": -723.95
+              },
+              "2024": {
+                "trades": 1962,
+                "pf": 0.96,
+                "net_usd": -3152.92
+              },
+              "2025": {
+                "trades": 1901,
+                "pf": 0.98,
+                "net_usd": -1404.29
+              },
+              "2026": {
+                "trades": 1864,
+                "pf": 0.82,
+                "net_usd": -13585.95
+              }
+            }
+          },
+          "stress_15x": {
+            "trades": 22577,
+            "trades_per_month": 156.8,
+            "wr": 0.3551,
+            "pf": 0.911,
+            "exp_r": -0.058,
+            "net_usd": -81778.32,
+            "usd_per_month": -567.91,
+            "usd_per_trading_day": -27.04,
+            "max_dd_pct": 3.2932,
+            "long_trades": 10879,
+            "short_trades": 11698,
+            "years_positive": 0,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 3151,
+                "wr": 0.3469,
+                "pf": 0.86,
+                "net_usd": -17829.88
+              },
+              "EURJPY": {
+                "trades": 3318,
+                "wr": 0.359,
+                "pf": 0.93,
+                "net_usd": -9370.6
+              },
+              "EURUSD": {
+                "trades": 3042,
+                "wr": 0.3534,
+                "pf": 0.89,
+                "net_usd": -14332.75
+              },
+              "GBPJPY": {
+                "trades": 3325,
+                "wr": 0.3696,
+                "pf": 0.98,
+                "net_usd": -2664.8
+              },
+              "GBPUSD": {
+                "trades": 3126,
+                "wr": 0.3509,
+                "pf": 0.9,
+                "net_usd": -12636.99
+              },
+              "USDJPY": {
+                "trades": 3330,
+                "wr": 0.3526,
+                "pf": 0.89,
+                "net_usd": -15011.42
+              },
+              "XAUUSD": {
+                "trades": 3285,
+                "wr": 0.3522,
+                "pf": 0.92,
+                "net_usd": -9931.88
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1874,
+                "pf": 0.93,
+                "net_usd": -5499.8
+              },
+              "2016": {
+                "trades": 1905,
+                "pf": 0.97,
+                "net_usd": -2300.47
+              },
+              "2017": {
+                "trades": 1891,
+                "pf": 0.91,
+                "net_usd": -6787.33
+              },
+              "2018": {
+                "trades": 1843,
+                "pf": 0.97,
+                "net_usd": -2525.96
+              },
+              "2019": {
+                "trades": 1748,
+                "pf": 0.95,
+                "net_usd": -3757.78
+              },
+              "2020": {
+                "trades": 1870,
+                "pf": 0.9,
+                "net_usd": -7458.99
+              },
+              "2021": {
+                "trades": 1898,
+                "pf": 0.79,
+                "net_usd": -16941.44
+              },
+              "2022": {
+                "trades": 1902,
+                "pf": 0.92,
+                "net_usd": -6536.12
+              },
+              "2023": {
+                "trades": 1919,
+                "pf": 0.96,
+                "net_usd": -3059.85
+              },
+              "2024": {
+                "trades": 1962,
+                "pf": 0.93,
+                "net_usd": -5834.25
+              },
+              "2025": {
+                "trades": 1901,
+                "pf": 0.95,
+                "net_usd": -3579.49
+              },
+              "2026": {
+                "trades": 1864,
+                "pf": 0.78,
+                "net_usd": -17496.84
+              }
+            }
+          }
+        },
+        "0.05": {
+          "noswap": {
+            "trades": 17451,
+            "trades_per_month": 121.2,
+            "wr": 0.3615,
+            "pf": 0.961,
+            "exp_r": -0.0249,
+            "net_usd": -27172.9,
+            "usd_per_month": -188.7,
+            "usd_per_trading_day": -8.99,
+            "max_dd_pct": 1.2199,
+            "long_trades": 8170,
+            "short_trades": 9281,
+            "years_positive": 4,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 2371,
+                "wr": 0.3437,
+                "pf": 0.9,
+                "net_usd": -10125.98
+              },
+              "EURJPY": {
+                "trades": 2616,
+                "wr": 0.3662,
+                "pf": 0.98,
+                "net_usd": -2058.1
+              },
+              "EURUSD": {
+                "trades": 2154,
+                "wr": 0.3612,
+                "pf": 0.96,
+                "net_usd": -3225.6
+              },
+              "GBPJPY": {
+                "trades": 2750,
+                "wr": 0.3778,
+                "pf": 1.02,
+                "net_usd": 2048.62
+              },
+              "GBPUSD": {
+                "trades": 2192,
+                "wr": 0.3549,
+                "pf": 0.94,
+                "net_usd": -5085.35
+              },
+              "USDJPY": {
+                "trades": 2622,
+                "wr": 0.3646,
+                "pf": 0.96,
+                "net_usd": -4427.76
+              },
+              "XAUUSD": {
+                "trades": 2746,
+                "wr": 0.3587,
+                "pf": 0.96,
+                "net_usd": -4298.74
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1465,
+                "pf": 0.97,
+                "net_usd": -1815.7
+              },
+              "2016": {
+                "trades": 1495,
+                "pf": 0.97,
+                "net_usd": -1988.02
+              },
+              "2017": {
+                "trades": 1427,
+                "pf": 0.98,
+                "net_usd": -1243.28
+              },
+              "2018": {
+                "trades": 1367,
+                "pf": 1.06,
+                "net_usd": 3334.33
+              },
+              "2019": {
+                "trades": 1300,
+                "pf": 1.03,
+                "net_usd": 1273.36
+              },
+              "2020": {
+                "trades": 1469,
+                "pf": 0.97,
+                "net_usd": -1913.62
+              },
+              "2021": {
+                "trades": 1467,
+                "pf": 0.85,
+                "net_usd": -9100.95
+              },
+              "2022": {
+                "trades": 1406,
+                "pf": 1.03,
+                "net_usd": 1545.97
+              },
+              "2023": {
+                "trades": 1443,
+                "pf": 1.1,
+                "net_usd": 5214.95
+              },
+              "2024": {
+                "trades": 1634,
+                "pf": 0.95,
+                "net_usd": -3146.88
+              },
+              "2025": {
+                "trades": 1485,
+                "pf": 0.9,
+                "net_usd": -5854.41
+              },
+              "2026": {
+                "trades": 1493,
+                "pf": 0.78,
+                "net_usd": -13478.65
+              }
+            }
+          },
+          "real_1x": {
+            "trades": 17451,
+            "trades_per_month": 121.2,
+            "wr": 0.3607,
+            "pf": 0.947,
+            "exp_r": -0.0339,
+            "net_usd": -36990.1,
+            "usd_per_month": -256.88,
+            "usd_per_trading_day": -12.23,
+            "max_dd_pct": 1.5298,
+            "long_trades": 8170,
+            "short_trades": 9281,
+            "years_positive": 3,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 2371,
+                "wr": 0.3433,
+                "pf": 0.88,
+                "net_usd": -11547.99
+              },
+              "EURJPY": {
+                "trades": 2616,
+                "wr": 0.3658,
+                "pf": 0.97,
+                "net_usd": -3285.18
+              },
+              "EURUSD": {
+                "trades": 2154,
+                "wr": 0.3612,
+                "pf": 0.95,
+                "net_usd": -4411.94
+              },
+              "GBPJPY": {
+                "trades": 2750,
+                "wr": 0.3767,
+                "pf": 1.01,
+                "net_usd": 909.79
+              },
+              "GBPUSD": {
+                "trades": 2192,
+                "wr": 0.3549,
+                "pf": 0.93,
+                "net_usd": -6176.29
+              },
+              "USDJPY": {
+                "trades": 2622,
+                "wr": 0.3619,
+                "pf": 0.94,
+                "net_usd": -5992.46
+              },
+              "XAUUSD": {
+                "trades": 2746,
+                "wr": 0.358,
+                "pf": 0.94,
+                "net_usd": -6486.04
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1465,
+                "pf": 0.95,
+                "net_usd": -2602.88
+              },
+              "2016": {
+                "trades": 1495,
+                "pf": 0.95,
+                "net_usd": -2792.58
+              },
+              "2017": {
+                "trades": 1427,
+                "pf": 0.96,
+                "net_usd": -2148.2
+              },
+              "2018": {
+                "trades": 1367,
+                "pf": 1.04,
+                "net_usd": 2283.62
+              },
+              "2019": {
+                "trades": 1300,
+                "pf": 1.0,
+                "net_usd": -102.76
+              },
+              "2020": {
+                "trades": 1469,
+                "pf": 0.95,
+                "net_usd": -2842.77
+              },
+              "2021": {
+                "trades": 1467,
+                "pf": 0.83,
+                "net_usd": -10784.21
+              },
+              "2022": {
+                "trades": 1406,
+                "pf": 1.01,
+                "net_usd": 679.12
+              },
+              "2023": {
+                "trades": 1443,
+                "pf": 1.08,
+                "net_usd": 4350.48
+              },
+              "2024": {
+                "trades": 1634,
+                "pf": 0.94,
+                "net_usd": -3830.84
+              },
+              "2025": {
+                "trades": 1485,
+                "pf": 0.9,
+                "net_usd": -6131.63
+              },
+              "2026": {
+                "trades": 1493,
+                "pf": 0.79,
+                "net_usd": -13067.45
+              }
+            }
+          },
+          "stress_15x": {
+            "trades": 17451,
+            "trades_per_month": 121.2,
+            "wr": 0.3567,
+            "pf": 0.917,
+            "exp_r": -0.0539,
+            "net_usd": -58764.51,
+            "usd_per_month": -408.09,
+            "usd_per_trading_day": -19.43,
+            "max_dd_pct": 2.3948,
+            "long_trades": 8170,
+            "short_trades": 9281,
+            "years_positive": 2,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 2371,
+                "wr": 0.3387,
+                "pf": 0.85,
+                "net_usd": -15469.4
+              },
+              "EURJPY": {
+                "trades": 2616,
+                "wr": 0.3624,
+                "pf": 0.94,
+                "net_usd": -6340.6
+              },
+              "EURUSD": {
+                "trades": 2154,
+                "wr": 0.3565,
+                "pf": 0.91,
+                "net_usd": -7627.76
+              },
+              "GBPJPY": {
+                "trades": 2750,
+                "wr": 0.3724,
+                "pf": 0.98,
+                "net_usd": -2518.06
+              },
+              "GBPUSD": {
+                "trades": 2192,
+                "wr": 0.3508,
+                "pf": 0.91,
+                "net_usd": -8459.68
+              },
+              "USDJPY": {
+                "trades": 2622,
+                "wr": 0.3581,
+                "pf": 0.91,
+                "net_usd": -9916.12
+              },
+              "XAUUSD": {
+                "trades": 2746,
+                "wr": 0.3547,
+                "pf": 0.92,
+                "net_usd": -8432.89
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1465,
+                "pf": 0.92,
+                "net_usd": -4542.23
+              },
+              "2016": {
+                "trades": 1495,
+                "pf": 0.92,
+                "net_usd": -4613.34
+              },
+              "2017": {
+                "trades": 1427,
+                "pf": 0.93,
+                "net_usd": -4003.84
+              },
+              "2018": {
+                "trades": 1367,
+                "pf": 1.01,
+                "net_usd": 313.13
+              },
+              "2019": {
+                "trades": 1300,
+                "pf": 0.96,
+                "net_usd": -2137.73
+              },
+              "2020": {
+                "trades": 1469,
+                "pf": 0.92,
+                "net_usd": -4590.82
+              },
+              "2021": {
+                "trades": 1467,
+                "pf": 0.8,
+                "net_usd": -12368.88
+              },
+              "2022": {
+                "trades": 1406,
+                "pf": 0.99,
+                "net_usd": -699.97
+              },
+              "2023": {
+                "trades": 1443,
+                "pf": 1.05,
+                "net_usd": 2869.98
+              },
+              "2024": {
+                "trades": 1634,
+                "pf": 0.91,
+                "net_usd": -5761.45
+              },
+              "2025": {
+                "trades": 1485,
+                "pf": 0.87,
+                "net_usd": -7759.88
+              },
+              "2026": {
+                "trades": 1493,
+                "pf": 0.75,
+                "net_usd": -15469.47
+              }
+            }
+          }
+        },
+        "0.10": {
+          "noswap": {
+            "trades": 10541,
+            "trades_per_month": 73.2,
+            "wr": 0.3658,
+            "pf": 0.966,
+            "exp_r": -0.0212,
+            "net_usd": -13950.04,
+            "usd_per_month": -96.88,
+            "usd_per_trading_day": -4.61,
+            "max_dd_pct": 0.7211,
+            "long_trades": 5056,
+            "short_trades": 5485,
+            "years_positive": 5,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 1285,
+                "wr": 0.3556,
+                "pf": 0.92,
+                "net_usd": -3920.63
+              },
+              "EURJPY": {
+                "trades": 1554,
+                "wr": 0.3655,
+                "pf": 0.97,
+                "net_usd": -2103.62
+              },
+              "EURUSD": {
+                "trades": 1134,
+                "wr": 0.3554,
+                "pf": 0.91,
+                "net_usd": -3901.24
+              },
+              "GBPJPY": {
+                "trades": 1775,
+                "wr": 0.3893,
+                "pf": 1.08,
+                "net_usd": 5610.53
+              },
+              "GBPUSD": {
+                "trades": 1165,
+                "wr": 0.3622,
+                "pf": 0.94,
+                "net_usd": -2728.12
+              },
+              "USDJPY": {
+                "trades": 1619,
+                "wr": 0.3607,
+                "pf": 0.93,
+                "net_usd": -4621.67
+              },
+              "XAUUSD": {
+                "trades": 2009,
+                "wr": 0.3639,
+                "pf": 0.97,
+                "net_usd": -2285.3
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 904,
+                "pf": 1.06,
+                "net_usd": 2125.0
+              },
+              "2016": {
+                "trades": 861,
+                "pf": 0.97,
+                "net_usd": -1021.07
+              },
+              "2017": {
+                "trades": 863,
+                "pf": 1.01,
+                "net_usd": 366.36
+              },
+              "2018": {
+                "trades": 731,
+                "pf": 1.01,
+                "net_usd": 211.31
+              },
+              "2019": {
+                "trades": 779,
+                "pf": 0.97,
+                "net_usd": -915.82
+              },
+              "2020": {
+                "trades": 848,
+                "pf": 0.96,
+                "net_usd": -1280.9
+              },
+              "2021": {
+                "trades": 848,
+                "pf": 0.86,
+                "net_usd": -4930.04
+              },
+              "2022": {
+                "trades": 730,
+                "pf": 1.07,
+                "net_usd": 1811.88
+              },
+              "2023": {
+                "trades": 836,
+                "pf": 1.17,
+                "net_usd": 5362.27
+              },
+              "2024": {
+                "trades": 1101,
+                "pf": 0.94,
+                "net_usd": -2591.61
+              },
+              "2025": {
+                "trades": 975,
+                "pf": 0.98,
+                "net_usd": -846.05
+              },
+              "2026": {
+                "trades": 1065,
+                "pf": 0.73,
+                "net_usd": -12241.38
+              }
+            }
+          },
+          "real_1x": {
+            "trades": 10541,
+            "trades_per_month": 73.2,
+            "wr": 0.3637,
+            "pf": 0.955,
+            "exp_r": -0.0287,
+            "net_usd": -18881.33,
+            "usd_per_month": -131.12,
+            "usd_per_trading_day": -6.24,
+            "max_dd_pct": 0.8941,
+            "long_trades": 5056,
+            "short_trades": 5485,
+            "years_positive": 4,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 1285,
+                "wr": 0.3556,
+                "pf": 0.91,
+                "net_usd": -4698.46
+              },
+              "EURJPY": {
+                "trades": 1554,
+                "wr": 0.3642,
+                "pf": 0.96,
+                "net_usd": -2641.9
+              },
+              "EURUSD": {
+                "trades": 1134,
+                "wr": 0.3527,
+                "pf": 0.9,
+                "net_usd": -4448.32
+              },
+              "GBPJPY": {
+                "trades": 1775,
+                "wr": 0.3859,
+                "pf": 1.08,
+                "net_usd": 5186.82
+              },
+              "GBPUSD": {
+                "trades": 1165,
+                "wr": 0.3614,
+                "pf": 0.93,
+                "net_usd": -3285.54
+              },
+              "USDJPY": {
+                "trades": 1619,
+                "wr": 0.3564,
+                "pf": 0.92,
+                "net_usd": -5305.06
+              },
+              "XAUUSD": {
+                "trades": 2009,
+                "wr": 0.3624,
+                "pf": 0.95,
+                "net_usd": -3688.87
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 904,
+                "pf": 1.05,
+                "net_usd": 1754.84
+              },
+              "2016": {
+                "trades": 861,
+                "pf": 0.96,
+                "net_usd": -1446.82
+              },
+              "2017": {
+                "trades": 863,
+                "pf": 1.0,
+                "net_usd": 17.36
+              },
+              "2018": {
+                "trades": 731,
+                "pf": 0.99,
+                "net_usd": -343.47
+              },
+              "2019": {
+                "trades": 779,
+                "pf": 0.95,
+                "net_usd": -1665.78
+              },
+              "2020": {
+                "trades": 848,
+                "pf": 0.94,
+                "net_usd": -1847.39
+              },
+              "2021": {
+                "trades": 848,
+                "pf": 0.83,
+                "net_usd": -5994.3
+              },
+              "2022": {
+                "trades": 730,
+                "pf": 1.05,
+                "net_usd": 1364.77
+              },
+              "2023": {
+                "trades": 836,
+                "pf": 1.15,
+                "net_usd": 4816.07
+              },
+              "2024": {
+                "trades": 1101,
+                "pf": 0.93,
+                "net_usd": -2957.16
+              },
+              "2025": {
+                "trades": 975,
+                "pf": 0.98,
+                "net_usd": -903.12
+              },
+              "2026": {
+                "trades": 1065,
+                "pf": 0.74,
+                "net_usd": -11676.32
+              }
+            }
+          },
+          "stress_15x": {
+            "trades": 10541,
+            "trades_per_month": 73.2,
+            "wr": 0.36,
+            "pf": 0.927,
+            "exp_r": -0.0472,
+            "net_usd": -31076.15,
+            "usd_per_month": -215.81,
+            "usd_per_trading_day": -10.28,
+            "max_dd_pct": 1.3521,
+            "long_trades": 5056,
+            "short_trades": 5485,
+            "years_positive": 3,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 1285,
+                "wr": 0.3518,
+                "pf": 0.88,
+                "net_usd": -6497.01
+              },
+              "EURJPY": {
+                "trades": 1554,
+                "wr": 0.3584,
+                "pf": 0.92,
+                "net_usd": -5158.42
+              },
+              "EURUSD": {
+                "trades": 1134,
+                "wr": 0.3519,
+                "pf": 0.88,
+                "net_usd": -5640.3
+              },
+              "GBPJPY": {
+                "trades": 1775,
+                "wr": 0.3797,
+                "pf": 1.04,
+                "net_usd": 2747.98
+              },
+              "GBPUSD": {
+                "trades": 1165,
+                "wr": 0.3579,
+                "pf": 0.91,
+                "net_usd": -4421.37
+              },
+              "USDJPY": {
+                "trades": 1619,
+                "wr": 0.3527,
+                "pf": 0.89,
+                "net_usd": -7610.37
+              },
+              "XAUUSD": {
+                "trades": 2009,
+                "wr": 0.3609,
+                "pf": 0.94,
+                "net_usd": -4496.65
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 904,
+                "pf": 1.02,
+                "net_usd": 533.34
+              },
+              "2016": {
+                "trades": 861,
+                "pf": 0.93,
+                "net_usd": -2407.6
+              },
+              "2017": {
+                "trades": 863,
+                "pf": 0.96,
+                "net_usd": -1207.08
+              },
+              "2018": {
+                "trades": 731,
+                "pf": 0.97,
+                "net_usd": -990.42
+              },
+              "2019": {
+                "trades": 779,
+                "pf": 0.92,
+                "net_usd": -2553.7
+              },
+              "2020": {
+                "trades": 848,
+                "pf": 0.92,
+                "net_usd": -2628.41
+              },
+              "2021": {
+                "trades": 848,
+                "pf": 0.81,
+                "net_usd": -6762.96
+              },
+              "2022": {
+                "trades": 730,
+                "pf": 1.01,
+                "net_usd": 300.69
+              },
+              "2023": {
+                "trades": 836,
+                "pf": 1.14,
+                "net_usd": 4256.26
+              },
+              "2024": {
+                "trades": 1101,
+                "pf": 0.91,
+                "net_usd": -3973.56
+              },
+              "2025": {
+                "trades": 975,
+                "pf": 0.93,
+                "net_usd": -2794.35
+              },
+              "2026": {
+                "trades": 1065,
+                "pf": 0.72,
+                "net_usd": -12848.36
+              }
+            }
+          }
+        },
+        "0.15": {
+          "noswap": {
+            "trades": 5070,
+            "trades_per_month": 35.2,
+            "wr": 0.3552,
+            "pf": 0.934,
+            "exp_r": -0.0418,
+            "net_usd": -13258.22,
+            "usd_per_month": -92.07,
+            "usd_per_trading_day": -4.38,
+            "max_dd_pct": 0.6935,
+            "long_trades": 2585,
+            "short_trades": 2485,
+            "years_positive": 6,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 564,
+                "wr": 0.3333,
+                "pf": 0.85,
+                "net_usd": -3421.32
+              },
+              "EURJPY": {
+                "trades": 677,
+                "wr": 0.356,
+                "pf": 0.93,
+                "net_usd": -1864.8
+              },
+              "EURUSD": {
+                "trades": 422,
+                "wr": 0.3626,
+                "pf": 0.95,
+                "net_usd": -818.59
+              },
+              "GBPJPY": {
+                "trades": 876,
+                "wr": 0.3562,
+                "pf": 0.95,
+                "net_usd": -1860.99
+              },
+              "GBPUSD": {
+                "trades": 476,
+                "wr": 0.3445,
+                "pf": 0.85,
+                "net_usd": -2817.29
+              },
+              "USDJPY": {
+                "trades": 780,
+                "wr": 0.3462,
+                "pf": 0.89,
+                "net_usd": -3505.86
+              },
+              "XAUUSD": {
+                "trades": 1275,
+                "wr": 0.371,
+                "pf": 1.02,
+                "net_usd": 1030.62
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 481,
+                "pf": 0.92,
+                "net_usd": -1591.52
+              },
+              "2016": {
+                "trades": 384,
+                "pf": 1.1,
+                "net_usd": 1455.22
+              },
+              "2017": {
+                "trades": 395,
+                "pf": 1.08,
+                "net_usd": 1216.64
+              },
+              "2018": {
+                "trades": 283,
+                "pf": 1.1,
+                "net_usd": 1058.65
+              },
+              "2019": {
+                "trades": 355,
+                "pf": 0.85,
+                "net_usd": -2167.03
+              },
+              "2020": {
+                "trades": 357,
+                "pf": 0.81,
+                "net_usd": -2806.38
+              },
+              "2021": {
+                "trades": 372,
+                "pf": 0.86,
+                "net_usd": -2165.78
+              },
+              "2022": {
+                "trades": 254,
+                "pf": 1.03,
+                "net_usd": 281.7
+              },
+              "2023": {
+                "trades": 396,
+                "pf": 1.09,
+                "net_usd": 1292.4
+              },
+              "2024": {
+                "trades": 592,
+                "pf": 0.87,
+                "net_usd": -3202.25
+              },
+              "2025": {
+                "trades": 543,
+                "pf": 1.04,
+                "net_usd": 831.33
+              },
+              "2026": {
+                "trades": 658,
+                "pf": 0.73,
+                "net_usd": -7461.2
+              }
+            }
+          },
+          "real_1x": {
+            "trades": 5070,
+            "trades_per_month": 35.2,
+            "wr": 0.3544,
+            "pf": 0.924,
+            "exp_r": -0.0483,
+            "net_usd": -15305.9,
+            "usd_per_month": -106.29,
+            "usd_per_trading_day": -5.06,
+            "max_dd_pct": 0.7547,
+            "long_trades": 2585,
+            "short_trades": 2485,
+            "years_positive": 6,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 564,
+                "wr": 0.3333,
+                "pf": 0.84,
+                "net_usd": -3738.1
+              },
+              "EURJPY": {
+                "trades": 677,
+                "wr": 0.3545,
+                "pf": 0.92,
+                "net_usd": -2078.3
+              },
+              "EURUSD": {
+                "trades": 422,
+                "wr": 0.3555,
+                "pf": 0.94,
+                "net_usd": -1002.37
+              },
+              "GBPJPY": {
+                "trades": 876,
+                "wr": 0.3573,
+                "pf": 0.94,
+                "net_usd": -1954.48
+              },
+              "GBPUSD": {
+                "trades": 476,
+                "wr": 0.3445,
+                "pf": 0.84,
+                "net_usd": -3054.77
+              },
+              "USDJPY": {
+                "trades": 780,
+                "wr": 0.3436,
+                "pf": 0.89,
+                "net_usd": -3556.05
+              },
+              "XAUUSD": {
+                "trades": 1275,
+                "wr": 0.3718,
+                "pf": 1.0,
+                "net_usd": 78.17
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 481,
+                "pf": 0.91,
+                "net_usd": -1689.57
+              },
+              "2016": {
+                "trades": 384,
+                "pf": 1.09,
+                "net_usd": 1239.24
+              },
+              "2017": {
+                "trades": 395,
+                "pf": 1.07,
+                "net_usd": 1076.76
+              },
+              "2018": {
+                "trades": 283,
+                "pf": 1.08,
+                "net_usd": 876.07
+              },
+              "2019": {
+                "trades": 355,
+                "pf": 0.83,
+                "net_usd": -2515.45
+              },
+              "2020": {
+                "trades": 357,
+                "pf": 0.8,
+                "net_usd": -3019.11
+              },
+              "2021": {
+                "trades": 372,
+                "pf": 0.83,
+                "net_usd": -2622.03
+              },
+              "2022": {
+                "trades": 254,
+                "pf": 1.01,
+                "net_usd": 116.29
+              },
+              "2023": {
+                "trades": 396,
+                "pf": 1.06,
+                "net_usd": 913.63
+              },
+              "2024": {
+                "trades": 592,
+                "pf": 0.86,
+                "net_usd": -3477.44
+              },
+              "2025": {
+                "trades": 543,
+                "pf": 1.04,
+                "net_usd": 788.3
+              },
+              "2026": {
+                "trades": 658,
+                "pf": 0.75,
+                "net_usd": -6992.59
+              }
+            }
+          },
+          "stress_15x": {
+            "trades": 5070,
+            "trades_per_month": 35.2,
+            "wr": 0.3519,
+            "pf": 0.9,
+            "exp_r": -0.0649,
+            "net_usd": -20552.7,
+            "usd_per_month": -142.73,
+            "usd_per_trading_day": -6.8,
+            "max_dd_pct": 0.9028,
+            "long_trades": 2585,
+            "short_trades": 2485,
+            "years_positive": 4,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 564,
+                "wr": 0.3298,
+                "pf": 0.81,
+                "net_usd": -4547.53
+              },
+              "EURJPY": {
+                "trades": 677,
+                "wr": 0.353,
+                "pf": 0.9,
+                "net_usd": -2871.53
+              },
+              "EURUSD": {
+                "trades": 422,
+                "wr": 0.3531,
+                "pf": 0.91,
+                "net_usd": -1518.24
+              },
+              "GBPJPY": {
+                "trades": 876,
+                "wr": 0.355,
+                "pf": 0.92,
+                "net_usd": -2844.82
+              },
+              "GBPUSD": {
+                "trades": 476,
+                "wr": 0.3382,
+                "pf": 0.82,
+                "net_usd": -3602.71
+              },
+              "USDJPY": {
+                "trades": 780,
+                "wr": 0.3423,
+                "pf": 0.86,
+                "net_usd": -4463.92
+              },
+              "XAUUSD": {
+                "trades": 1275,
+                "wr": 0.3694,
+                "pf": 0.99,
+                "net_usd": -703.95
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 481,
+                "pf": 0.89,
+                "net_usd": -2097.93
+              },
+              "2016": {
+                "trades": 384,
+                "pf": 1.06,
+                "net_usd": 826.91
+              },
+              "2017": {
+                "trades": 395,
+                "pf": 1.05,
+                "net_usd": 759.58
+              },
+              "2018": {
+                "trades": 283,
+                "pf": 1.04,
+                "net_usd": 455.79
+              },
+              "2019": {
+                "trades": 355,
+                "pf": 0.8,
+                "net_usd": -2920.07
+              },
+              "2020": {
+                "trades": 357,
+                "pf": 0.78,
+                "net_usd": -3251.73
+              },
+              "2021": {
+                "trades": 372,
+                "pf": 0.81,
+                "net_usd": -2927.46
+              },
+              "2022": {
+                "trades": 254,
+                "pf": 0.98,
+                "net_usd": -223.73
+              },
+              "2023": {
+                "trades": 396,
+                "pf": 1.04,
+                "net_usd": 642.3
+              },
+              "2024": {
+                "trades": 592,
+                "pf": 0.84,
+                "net_usd": -4042.12
+              },
+              "2025": {
+                "trades": 543,
+                "pf": 1.0,
+                "net_usd": -98.18
+              },
+              "2026": {
+                "trades": 658,
+                "pf": 0.73,
+                "net_usd": -7676.07
+              }
+            }
+          }
+        },
+        "0.20": {
+          "noswap": {
+            "trades": 1967,
+            "trades_per_month": 13.7,
+            "wr": 0.3645,
+            "pf": 0.949,
+            "exp_r": -0.0319,
+            "net_usd": -3921.58,
+            "usd_per_month": -27.23,
+            "usd_per_trading_day": -1.3,
+            "max_dd_pct": 0.2446,
+            "long_trades": 1120,
+            "short_trades": 847,
+            "years_positive": 3,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 167,
+                "wr": 0.3293,
+                "pf": 0.76,
+                "net_usd": -1695.66
+              },
+              "EURJPY": {
+                "trades": 246,
+                "wr": 0.3211,
+                "pf": 0.8,
+                "net_usd": -2031.13
+              },
+              "EURUSD": {
+                "trades": 128,
+                "wr": 0.4141,
+                "pf": 1.14,
+                "net_usd": 658.21
+              },
+              "GBPJPY": {
+                "trades": 346,
+                "wr": 0.3613,
+                "pf": 0.92,
+                "net_usd": -1036.79
+              },
+              "GBPUSD": {
+                "trades": 151,
+                "wr": 0.3709,
+                "pf": 0.86,
+                "net_usd": -819.94
+              },
+              "USDJPY": {
+                "trades": 290,
+                "wr": 0.3621,
+                "pf": 0.92,
+                "net_usd": -903.73
+              },
+              "XAUUSD": {
+                "trades": 639,
+                "wr": 0.3818,
+                "pf": 1.08,
+                "net_usd": 1907.45
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 201,
+                "pf": 1.0,
+                "net_usd": 1.64
+              },
+              "2016": {
+                "trades": 162,
+                "pf": 1.25,
+                "net_usd": 1401.87
+              },
+              "2017": {
+                "trades": 126,
+                "pf": 0.87,
+                "net_usd": -632.74
+              },
+              "2018": {
+                "trades": 73,
+                "pf": 0.91,
+                "net_usd": -255.55
+              },
+              "2019": {
+                "trades": 122,
+                "pf": 0.91,
+                "net_usd": -413.06
+              },
+              "2020": {
+                "trades": 101,
+                "pf": 0.9,
+                "net_usd": -371.51
+              },
+              "2021": {
+                "trades": 150,
+                "pf": 0.85,
+                "net_usd": -925.02
+              },
+              "2022": {
+                "trades": 88,
+                "pf": 0.73,
+                "net_usd": -983.1
+              },
+              "2023": {
+                "trades": 147,
+                "pf": 1.0,
+                "net_usd": -23.49
+              },
+              "2024": {
+                "trades": 239,
+                "pf": 0.98,
+                "net_usd": -221.13
+              },
+              "2025": {
+                "trades": 227,
+                "pf": 1.26,
+                "net_usd": 2171.21
+              },
+              "2026": {
+                "trades": 331,
+                "pf": 0.74,
+                "net_usd": -3670.7
+              }
+            }
+          },
+          "real_1x": {
+            "trades": 1967,
+            "trades_per_month": 13.7,
+            "wr": 0.3625,
+            "pf": 0.94,
+            "exp_r": -0.0381,
+            "net_usd": -4683.33,
+            "usd_per_month": -32.52,
+            "usd_per_trading_day": -1.55,
+            "max_dd_pct": 0.271,
+            "long_trades": 1120,
+            "short_trades": 847,
+            "years_positive": 2,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 167,
+                "wr": 0.3293,
+                "pf": 0.74,
+                "net_usd": -1794.7
+              },
+              "EURJPY": {
+                "trades": 246,
+                "wr": 0.3211,
+                "pf": 0.8,
+                "net_usd": -2054.9
+              },
+              "EURUSD": {
+                "trades": 128,
+                "wr": 0.3984,
+                "pf": 1.13,
+                "net_usd": 620.54
+              },
+              "GBPJPY": {
+                "trades": 346,
+                "wr": 0.3613,
+                "pf": 0.93,
+                "net_usd": -994.44
+              },
+              "GBPUSD": {
+                "trades": 151,
+                "wr": 0.3642,
+                "pf": 0.85,
+                "net_usd": -896.18
+              },
+              "USDJPY": {
+                "trades": 290,
+                "wr": 0.3586,
+                "pf": 0.92,
+                "net_usd": -881.35
+              },
+              "XAUUSD": {
+                "trades": 639,
+                "wr": 0.3818,
+                "pf": 1.05,
+                "net_usd": 1317.69
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 201,
+                "pf": 1.0,
+                "net_usd": -32.64
+              },
+              "2016": {
+                "trades": 162,
+                "pf": 1.23,
+                "net_usd": 1299.73
+              },
+              "2017": {
+                "trades": 126,
+                "pf": 0.88,
+                "net_usd": -621.22
+              },
+              "2018": {
+                "trades": 73,
+                "pf": 0.9,
+                "net_usd": -287.6
+              },
+              "2019": {
+                "trades": 122,
+                "pf": 0.89,
+                "net_usd": -527.63
+              },
+              "2020": {
+                "trades": 101,
+                "pf": 0.89,
+                "net_usd": -437.9
+              },
+              "2021": {
+                "trades": 150,
+                "pf": 0.82,
+                "net_usd": -1132.69
+              },
+              "2022": {
+                "trades": 88,
+                "pf": 0.7,
+                "net_usd": -1098.82
+              },
+              "2023": {
+                "trades": 147,
+                "pf": 0.96,
+                "net_usd": -203.94
+              },
+              "2024": {
+                "trades": 239,
+                "pf": 0.96,
+                "net_usd": -350.35
+              },
+              "2025": {
+                "trades": 227,
+                "pf": 1.26,
+                "net_usd": 2119.85
+              },
+              "2026": {
+                "trades": 331,
+                "pf": 0.76,
+                "net_usd": -3410.12
+              }
+            }
+          },
+          "stress_15x": {
+            "trades": 1967,
+            "trades_per_month": 13.7,
+            "wr": 0.3599,
+            "pf": 0.915,
+            "exp_r": -0.0546,
+            "net_usd": -6707.29,
+            "usd_per_month": -46.58,
+            "usd_per_trading_day": -2.22,
+            "max_dd_pct": 0.339,
+            "long_trades": 1120,
+            "short_trades": 847,
+            "years_positive": 2,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 167,
+                "wr": 0.3293,
+                "pf": 0.72,
+                "net_usd": -1965.19
+              },
+              "EURJPY": {
+                "trades": 246,
+                "wr": 0.313,
+                "pf": 0.76,
+                "net_usd": -2520.17
+              },
+              "EURUSD": {
+                "trades": 128,
+                "wr": 0.3984,
+                "pf": 1.09,
+                "net_usd": 437.48
+              },
+              "GBPJPY": {
+                "trades": 346,
+                "wr": 0.3613,
+                "pf": 0.91,
+                "net_usd": -1291.6
+              },
+              "GBPUSD": {
+                "trades": 151,
+                "wr": 0.3576,
+                "pf": 0.83,
+                "net_usd": -1013.03
+              },
+              "USDJPY": {
+                "trades": 290,
+                "wr": 0.3586,
+                "pf": 0.9,
+                "net_usd": -1231.82
+              },
+              "XAUUSD": {
+                "trades": 639,
+                "wr": 0.3787,
+                "pf": 1.04,
+                "net_usd": 877.04
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 201,
+                "pf": 0.97,
+                "net_usd": -236.34
+              },
+              "2016": {
+                "trades": 162,
+                "pf": 1.21,
+                "net_usd": 1211.25
+              },
+              "2017": {
+                "trades": 126,
+                "pf": 0.86,
+                "net_usd": -722.09
+              },
+              "2018": {
+                "trades": 73,
+                "pf": 0.89,
+                "net_usd": -341.29
+              },
+              "2019": {
+                "trades": 122,
+                "pf": 0.86,
+                "net_usd": -696.15
+              },
+              "2020": {
+                "trades": 101,
+                "pf": 0.86,
+                "net_usd": -572.29
+              },
+              "2021": {
+                "trades": 150,
+                "pf": 0.8,
+                "net_usd": -1249.07
+              },
+              "2022": {
+                "trades": 88,
+                "pf": 0.69,
+                "net_usd": -1142.02
+              },
+              "2023": {
+                "trades": 147,
+                "pf": 0.95,
+                "net_usd": -287.26
+              },
+              "2024": {
+                "trades": 239,
+                "pf": 0.93,
+                "net_usd": -684.33
+              },
+              "2025": {
+                "trades": 227,
+                "pf": 1.21,
+                "net_usd": 1800.69
+              },
+              "2026": {
+                "trades": 331,
+                "pf": 0.74,
+                "net_usd": -3788.39
+              }
+            }
+          }
+        }
+      }
+    },
+    "lgbm": {
+      "oos_ic_long_noswap": 0.0091,
+      "oos_ic_short_noswap": 0.00281,
+      "thresholds": {
+        "0.00": {
+          "noswap": {
+            "trades": 22976,
+            "trades_per_month": 159.6,
+            "wr": 0.3572,
+            "pf": 0.95,
+            "exp_r": -0.0316,
+            "net_usd": -45447.8,
+            "usd_per_month": -315.61,
+            "usd_per_trading_day": -15.03,
+            "max_dd_pct": 2.0216,
+            "long_trades": 10841,
+            "short_trades": 12135,
+            "years_positive": 1,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 3209,
+                "wr": 0.3518,
+                "pf": 0.94,
+                "net_usd": -8240.46
+              },
+              "EURJPY": {
+                "trades": 3348,
+                "wr": 0.3704,
+                "pf": 0.99,
+                "net_usd": -911.97
+              },
+              "EURUSD": {
+                "trades": 3187,
+                "wr": 0.3574,
+                "pf": 0.93,
+                "net_usd": -8516.31
+              },
+              "GBPJPY": {
+                "trades": 3348,
+                "wr": 0.3578,
+                "pf": 0.95,
+                "net_usd": -6421.83
+              },
+              "GBPUSD": {
+                "trades": 3256,
+                "wr": 0.36,
+                "pf": 0.98,
+                "net_usd": -3215.14
+              },
+              "USDJPY": {
+                "trades": 3413,
+                "wr": 0.3446,
+                "pf": 0.89,
+                "net_usd": -14918.98
+              },
+              "XAUUSD": {
+                "trades": 3215,
+                "wr": 0.3589,
+                "pf": 0.97,
+                "net_usd": -3223.1
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1916,
+                "pf": 0.98,
+                "net_usd": -1697.79
+              },
+              "2016": {
+                "trades": 1926,
+                "pf": 1.07,
+                "net_usd": 4785.21
+              },
+              "2017": {
+                "trades": 1861,
+                "pf": 0.96,
+                "net_usd": -2758.37
+              },
+              "2018": {
+                "trades": 1934,
+                "pf": 0.96,
+                "net_usd": -3049.33
+              },
+              "2019": {
+                "trades": 1783,
+                "pf": 0.96,
+                "net_usd": -3092.56
+              },
+              "2020": {
+                "trades": 1911,
+                "pf": 0.95,
+                "net_usd": -3564.64
+              },
+              "2021": {
+                "trades": 1896,
+                "pf": 0.86,
+                "net_usd": -10566.17
+              },
+              "2022": {
+                "trades": 1924,
+                "pf": 0.98,
+                "net_usd": -1575.65
+              },
+              "2023": {
+                "trades": 1954,
+                "pf": 0.96,
+                "net_usd": -2781.92
+              },
+              "2024": {
+                "trades": 2016,
+                "pf": 0.96,
+                "net_usd": -3368.58
+              },
+              "2025": {
+                "trades": 1970,
+                "pf": 0.9,
+                "net_usd": -7960.59
+              },
+              "2026": {
+                "trades": 1885,
+                "pf": 0.87,
+                "net_usd": -9817.41
+              }
+            }
+          },
+          "real_1x": {
+            "trades": 22976,
+            "trades_per_month": 159.6,
+            "wr": 0.3558,
+            "pf": 0.937,
+            "exp_r": -0.0406,
+            "net_usd": -58312.75,
+            "usd_per_month": -404.95,
+            "usd_per_trading_day": -19.28,
+            "max_dd_pct": 2.4931,
+            "long_trades": 10841,
+            "short_trades": 12135,
+            "years_positive": 1,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 3209,
+                "wr": 0.3506,
+                "pf": 0.92,
+                "net_usd": -10167.8
+              },
+              "EURJPY": {
+                "trades": 3348,
+                "wr": 0.3677,
+                "pf": 0.98,
+                "net_usd": -2963.95
+              },
+              "EURUSD": {
+                "trades": 3187,
+                "wr": 0.3568,
+                "pf": 0.92,
+                "net_usd": -10132.47
+              },
+              "GBPJPY": {
+                "trades": 3348,
+                "wr": 0.3566,
+                "pf": 0.94,
+                "net_usd": -8168.78
+              },
+              "GBPUSD": {
+                "trades": 3256,
+                "wr": 0.36,
+                "pf": 0.96,
+                "net_usd": -4844.1
+              },
+              "USDJPY": {
+                "trades": 3413,
+                "wr": 0.3408,
+                "pf": 0.88,
+                "net_usd": -17028.55
+              },
+              "XAUUSD": {
+                "trades": 3215,
+                "wr": 0.3589,
+                "pf": 0.96,
+                "net_usd": -5007.1
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1916,
+                "pf": 0.97,
+                "net_usd": -2551.85
+              },
+              "2016": {
+                "trades": 1926,
+                "pf": 1.06,
+                "net_usd": 4652.62
+              },
+              "2017": {
+                "trades": 1861,
+                "pf": 0.96,
+                "net_usd": -3240.3
+              },
+              "2018": {
+                "trades": 1934,
+                "pf": 0.94,
+                "net_usd": -4417.14
+              },
+              "2019": {
+                "trades": 1783,
+                "pf": 0.93,
+                "net_usd": -5181.2
+              },
+              "2020": {
+                "trades": 1911,
+                "pf": 0.93,
+                "net_usd": -5273.07
+              },
+              "2021": {
+                "trades": 1896,
+                "pf": 0.84,
+                "net_usd": -13060.02
+              },
+              "2022": {
+                "trades": 1924,
+                "pf": 0.96,
+                "net_usd": -2761.98
+              },
+              "2023": {
+                "trades": 1954,
+                "pf": 0.95,
+                "net_usd": -3691.15
+              },
+              "2024": {
+                "trades": 2016,
+                "pf": 0.95,
+                "net_usd": -4371.95
+              },
+              "2025": {
+                "trades": 1970,
+                "pf": 0.9,
+                "net_usd": -8419.14
+              },
+              "2026": {
+                "trades": 1885,
+                "pf": 0.87,
+                "net_usd": -9997.58
+              }
+            }
+          },
+          "stress_15x": {
+            "trades": 22976,
+            "trades_per_month": 159.6,
+            "wr": 0.3525,
+            "pf": 0.908,
+            "exp_r": -0.0602,
+            "net_usd": -86444.76,
+            "usd_per_month": -600.31,
+            "usd_per_trading_day": -28.59,
+            "max_dd_pct": 3.547,
+            "long_trades": 10841,
+            "short_trades": 12135,
+            "years_positive": 1,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 3209,
+                "wr": 0.3459,
+                "pf": 0.88,
+                "net_usd": -15506.4
+              },
+              "EURJPY": {
+                "trades": 3348,
+                "wr": 0.3647,
+                "pf": 0.95,
+                "net_usd": -7149.74
+              },
+              "EURUSD": {
+                "trades": 3187,
+                "wr": 0.3533,
+                "pf": 0.89,
+                "net_usd": -14626.31
+              },
+              "GBPJPY": {
+                "trades": 3348,
+                "wr": 0.353,
+                "pf": 0.91,
+                "net_usd": -12343.86
+              },
+              "GBPUSD": {
+                "trades": 3256,
+                "wr": 0.3566,
+                "pf": 0.94,
+                "net_usd": -7820.79
+              },
+              "USDJPY": {
+                "trades": 3413,
+                "wr": 0.3367,
+                "pf": 0.85,
+                "net_usd": -22082.4
+              },
+              "XAUUSD": {
+                "trades": 3215,
+                "wr": 0.3574,
+                "pf": 0.95,
+                "net_usd": -6915.27
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1916,
+                "pf": 0.94,
+                "net_usd": -4609.43
+              },
+              "2016": {
+                "trades": 1926,
+                "pf": 1.03,
+                "net_usd": 2379.85
+              },
+              "2017": {
+                "trades": 1861,
+                "pf": 0.92,
+                "net_usd": -5699.0
+              },
+              "2018": {
+                "trades": 1934,
+                "pf": 0.92,
+                "net_usd": -6638.4
+              },
+              "2019": {
+                "trades": 1783,
+                "pf": 0.89,
+                "net_usd": -8408.26
+              },
+              "2020": {
+                "trades": 1911,
+                "pf": 0.91,
+                "net_usd": -7413.37
+              },
+              "2021": {
+                "trades": 1896,
+                "pf": 0.81,
+                "net_usd": -15226.71
+              },
+              "2022": {
+                "trades": 1924,
+                "pf": 0.95,
+                "net_usd": -4049.95
+              },
+              "2023": {
+                "trades": 1954,
+                "pf": 0.93,
+                "net_usd": -5704.39
+              },
+              "2024": {
+                "trades": 2016,
+                "pf": 0.91,
+                "net_usd": -7137.55
+              },
+              "2025": {
+                "trades": 1970,
+                "pf": 0.86,
+                "net_usd": -11649.13
+              },
+              "2026": {
+                "trades": 1885,
+                "pf": 0.84,
+                "net_usd": -12288.44
+              }
+            }
+          }
+        },
+        "0.05": {
+          "noswap": {
+            "trades": 19505,
+            "trades_per_month": 135.5,
+            "wr": 0.3604,
+            "pf": 0.964,
+            "exp_r": -0.0231,
+            "net_usd": -28201.16,
+            "usd_per_month": -195.84,
+            "usd_per_trading_day": -9.33,
+            "max_dd_pct": 1.439,
+            "long_trades": 9179,
+            "short_trades": 10326,
+            "years_positive": 4,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 2584,
+                "wr": 0.3564,
+                "pf": 0.94,
+                "net_usd": -6282.76
+              },
+              "EURJPY": {
+                "trades": 2902,
+                "wr": 0.3625,
+                "pf": 0.98,
+                "net_usd": -2211.19
+              },
+              "EURUSD": {
+                "trades": 2666,
+                "wr": 0.3627,
+                "pf": 0.96,
+                "net_usd": -4770.71
+              },
+              "GBPJPY": {
+                "trades": 2901,
+                "wr": 0.3626,
+                "pf": 0.97,
+                "net_usd": -3318.8
+              },
+              "GBPUSD": {
+                "trades": 2741,
+                "wr": 0.3645,
+                "pf": 0.98,
+                "net_usd": -1673.37
+              },
+              "USDJPY": {
+                "trades": 2814,
+                "wr": 0.355,
+                "pf": 0.94,
+                "net_usd": -6635.14
+              },
+              "XAUUSD": {
+                "trades": 2897,
+                "wr": 0.3586,
+                "pf": 0.97,
+                "net_usd": -3309.2
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1682,
+                "pf": 0.95,
+                "net_usd": -3061.05
+              },
+              "2016": {
+                "trades": 1628,
+                "pf": 1.07,
+                "net_usd": 4324.78
+              },
+              "2017": {
+                "trades": 1513,
+                "pf": 1.0,
+                "net_usd": 18.17
+              },
+              "2018": {
+                "trades": 1519,
+                "pf": 1.09,
+                "net_usd": 5071.76
+              },
+              "2019": {
+                "trades": 1482,
+                "pf": 0.87,
+                "net_usd": -7886.54
+              },
+              "2020": {
+                "trades": 1561,
+                "pf": 0.96,
+                "net_usd": -2391.02
+              },
+              "2021": {
+                "trades": 1656,
+                "pf": 0.89,
+                "net_usd": -7478.09
+              },
+              "2022": {
+                "trades": 1678,
+                "pf": 1.02,
+                "net_usd": 1031.55
+              },
+              "2023": {
+                "trades": 1670,
+                "pf": 0.99,
+                "net_usd": -504.98
+              },
+              "2024": {
+                "trades": 1810,
+                "pf": 0.96,
+                "net_usd": -2657.27
+              },
+              "2025": {
+                "trades": 1693,
+                "pf": 0.9,
+                "net_usd": -6843.25
+              },
+              "2026": {
+                "trades": 1613,
+                "pf": 0.88,
+                "net_usd": -7825.22
+              }
+            }
+          },
+          "real_1x": {
+            "trades": 19505,
+            "trades_per_month": 135.5,
+            "wr": 0.3595,
+            "pf": 0.951,
+            "exp_r": -0.0315,
+            "net_usd": -38387.67,
+            "usd_per_month": -266.58,
+            "usd_per_trading_day": -12.69,
+            "max_dd_pct": 1.7816,
+            "long_trades": 9179,
+            "short_trades": 10326,
+            "years_positive": 3,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 2584,
+                "wr": 0.3553,
+                "pf": 0.93,
+                "net_usd": -7818.43
+              },
+              "EURJPY": {
+                "trades": 2902,
+                "wr": 0.3611,
+                "pf": 0.97,
+                "net_usd": -3831.76
+              },
+              "EURUSD": {
+                "trades": 2666,
+                "wr": 0.3627,
+                "pf": 0.94,
+                "net_usd": -6014.52
+              },
+              "GBPJPY": {
+                "trades": 2901,
+                "wr": 0.363,
+                "pf": 0.96,
+                "net_usd": -4906.83
+              },
+              "GBPUSD": {
+                "trades": 2741,
+                "wr": 0.3645,
+                "pf": 0.97,
+                "net_usd": -3017.48
+              },
+              "USDJPY": {
+                "trades": 2814,
+                "wr": 0.3518,
+                "pf": 0.93,
+                "net_usd": -8108.92
+              },
+              "XAUUSD": {
+                "trades": 2897,
+                "wr": 0.3583,
+                "pf": 0.96,
+                "net_usd": -4689.73
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1682,
+                "pf": 0.95,
+                "net_usd": -3671.6
+              },
+              "2016": {
+                "trades": 1628,
+                "pf": 1.07,
+                "net_usd": 4348.05
+              },
+              "2017": {
+                "trades": 1513,
+                "pf": 1.0,
+                "net_usd": -244.74
+              },
+              "2018": {
+                "trades": 1519,
+                "pf": 1.07,
+                "net_usd": 4069.84
+              },
+              "2019": {
+                "trades": 1482,
+                "pf": 0.84,
+                "net_usd": -9601.31
+              },
+              "2020": {
+                "trades": 1561,
+                "pf": 0.94,
+                "net_usd": -3807.89
+              },
+              "2021": {
+                "trades": 1656,
+                "pf": 0.86,
+                "net_usd": -9715.92
+              },
+              "2022": {
+                "trades": 1678,
+                "pf": 1.0,
+                "net_usd": 64.16
+              },
+              "2023": {
+                "trades": 1670,
+                "pf": 0.98,
+                "net_usd": -1295.57
+              },
+              "2024": {
+                "trades": 1810,
+                "pf": 0.95,
+                "net_usd": -3638.53
+              },
+              "2025": {
+                "trades": 1693,
+                "pf": 0.9,
+                "net_usd": -7069.66
+              },
+              "2026": {
+                "trades": 1613,
+                "pf": 0.88,
+                "net_usd": -7824.49
+              }
+            }
+          },
+          "stress_15x": {
+            "trades": 19505,
+            "trades_per_month": 135.5,
+            "wr": 0.3562,
+            "pf": 0.923,
+            "exp_r": -0.0504,
+            "net_usd": -61463.66,
+            "usd_per_month": -426.83,
+            "usd_per_trading_day": -20.33,
+            "max_dd_pct": 2.4969,
+            "long_trades": 9179,
+            "short_trades": 10326,
+            "years_positive": 2,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 2584,
+                "wr": 0.3502,
+                "pf": 0.89,
+                "net_usd": -11738.64
+              },
+              "EURJPY": {
+                "trades": 2902,
+                "wr": 0.3584,
+                "pf": 0.94,
+                "net_usd": -7119.66
+              },
+              "EURUSD": {
+                "trades": 2666,
+                "wr": 0.3601,
+                "pf": 0.91,
+                "net_usd": -9612.92
+              },
+              "GBPJPY": {
+                "trades": 2901,
+                "wr": 0.3592,
+                "pf": 0.93,
+                "net_usd": -8407.22
+              },
+              "GBPUSD": {
+                "trades": 2741,
+                "wr": 0.3597,
+                "pf": 0.94,
+                "net_usd": -6456.93
+              },
+              "USDJPY": {
+                "trades": 2814,
+                "wr": 0.3486,
+                "pf": 0.9,
+                "net_usd": -11918.81
+              },
+              "XAUUSD": {
+                "trades": 2897,
+                "wr": 0.3569,
+                "pf": 0.95,
+                "net_usd": -6209.48
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1682,
+                "pf": 0.93,
+                "net_usd": -5120.01
+              },
+              "2016": {
+                "trades": 1628,
+                "pf": 1.05,
+                "net_usd": 2843.34
+              },
+              "2017": {
+                "trades": 1513,
+                "pf": 0.97,
+                "net_usd": -1881.47
+              },
+              "2018": {
+                "trades": 1519,
+                "pf": 1.04,
+                "net_usd": 2202.57
+              },
+              "2019": {
+                "trades": 1482,
+                "pf": 0.81,
+                "net_usd": -11938.26
+              },
+              "2020": {
+                "trades": 1561,
+                "pf": 0.91,
+                "net_usd": -5620.22
+              },
+              "2021": {
+                "trades": 1656,
+                "pf": 0.83,
+                "net_usd": -11841.86
+              },
+              "2022": {
+                "trades": 1678,
+                "pf": 0.97,
+                "net_usd": -1985.35
+              },
+              "2023": {
+                "trades": 1670,
+                "pf": 0.96,
+                "net_usd": -2895.51
+              },
+              "2024": {
+                "trades": 1810,
+                "pf": 0.92,
+                "net_usd": -5911.72
+              },
+              "2025": {
+                "trades": 1693,
+                "pf": 0.86,
+                "net_usd": -9493.65
+              },
+              "2026": {
+                "trades": 1613,
+                "pf": 0.85,
+                "net_usd": -9821.52
+              }
+            }
+          }
+        },
+        "0.10": {
+          "noswap": {
+            "trades": 14291,
+            "trades_per_month": 99.2,
+            "wr": 0.3559,
+            "pf": 0.944,
+            "exp_r": -0.0358,
+            "net_usd": -31996.0,
+            "usd_per_month": -222.19,
+            "usd_per_trading_day": -10.58,
+            "max_dd_pct": 1.3824,
+            "long_trades": 6735,
+            "short_trades": 7556,
+            "years_positive": 4,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 1777,
+                "wr": 0.345,
+                "pf": 0.91,
+                "net_usd": -6456.49
+              },
+              "EURJPY": {
+                "trades": 2148,
+                "wr": 0.3571,
+                "pf": 0.94,
+                "net_usd": -5533.17
+              },
+              "EURUSD": {
+                "trades": 1849,
+                "wr": 0.3505,
+                "pf": 0.91,
+                "net_usd": -6889.79
+              },
+              "GBPJPY": {
+                "trades": 2182,
+                "wr": 0.3607,
+                "pf": 0.96,
+                "net_usd": -3232.92
+              },
+              "GBPUSD": {
+                "trades": 1998,
+                "wr": 0.3544,
+                "pf": 0.94,
+                "net_usd": -4885.61
+              },
+              "USDJPY": {
+                "trades": 2028,
+                "wr": 0.3555,
+                "pf": 0.92,
+                "net_usd": -6248.53
+              },
+              "XAUUSD": {
+                "trades": 2309,
+                "wr": 0.3647,
+                "pf": 1.01,
+                "net_usd": 1250.51
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1276,
+                "pf": 1.04,
+                "net_usd": 1783.59
+              },
+              "2016": {
+                "trades": 1202,
+                "pf": 1.0,
+                "net_usd": -225.13
+              },
+              "2017": {
+                "trades": 1054,
+                "pf": 0.89,
+                "net_usd": -4643.19
+              },
+              "2018": {
+                "trades": 1033,
+                "pf": 1.08,
+                "net_usd": 3115.09
+              },
+              "2019": {
+                "trades": 981,
+                "pf": 0.88,
+                "net_usd": -4710.77
+              },
+              "2020": {
+                "trades": 1116,
+                "pf": 0.92,
+                "net_usd": -3510.64
+              },
+              "2021": {
+                "trades": 1276,
+                "pf": 0.81,
+                "net_usd": -9981.2
+              },
+              "2022": {
+                "trades": 1253,
+                "pf": 1.02,
+                "net_usd": 1153.31
+              },
+              "2023": {
+                "trades": 1216,
+                "pf": 1.01,
+                "net_usd": 325.94
+              },
+              "2024": {
+                "trades": 1394,
+                "pf": 0.92,
+                "net_usd": -4550.44
+              },
+              "2025": {
+                "trades": 1326,
+                "pf": 0.86,
+                "net_usd": -7726.64
+              },
+              "2026": {
+                "trades": 1164,
+                "pf": 0.93,
+                "net_usd": -3025.93
+              }
+            }
+          },
+          "real_1x": {
+            "trades": 14291,
+            "trades_per_month": 99.2,
+            "wr": 0.3548,
+            "pf": 0.933,
+            "exp_r": -0.0431,
+            "net_usd": -38499.53,
+            "usd_per_month": -267.36,
+            "usd_per_trading_day": -12.73,
+            "max_dd_pct": 1.6342,
+            "long_trades": 6735,
+            "short_trades": 7556,
+            "years_positive": 3,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 1777,
+                "wr": 0.3444,
+                "pf": 0.9,
+                "net_usd": -7476.43
+              },
+              "EURJPY": {
+                "trades": 2148,
+                "wr": 0.3547,
+                "pf": 0.92,
+                "net_usd": -6747.73
+              },
+              "EURUSD": {
+                "trades": 1849,
+                "wr": 0.3488,
+                "pf": 0.9,
+                "net_usd": -7700.93
+              },
+              "GBPJPY": {
+                "trades": 2182,
+                "wr": 0.3607,
+                "pf": 0.95,
+                "net_usd": -4266.02
+              },
+              "GBPUSD": {
+                "trades": 1998,
+                "wr": 0.3539,
+                "pf": 0.93,
+                "net_usd": -5803.46
+              },
+              "USDJPY": {
+                "trades": 2028,
+                "wr": 0.3526,
+                "pf": 0.92,
+                "net_usd": -6880.01
+              },
+              "XAUUSD": {
+                "trades": 2309,
+                "wr": 0.3651,
+                "pf": 1.0,
+                "net_usd": 375.05
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1276,
+                "pf": 1.03,
+                "net_usd": 1575.86
+              },
+              "2016": {
+                "trades": 1202,
+                "pf": 1.0,
+                "net_usd": -38.23
+              },
+              "2017": {
+                "trades": 1054,
+                "pf": 0.89,
+                "net_usd": -4707.2
+              },
+              "2018": {
+                "trades": 1033,
+                "pf": 1.06,
+                "net_usd": 2448.31
+              },
+              "2019": {
+                "trades": 981,
+                "pf": 0.86,
+                "net_usd": -5851.12
+              },
+              "2020": {
+                "trades": 1116,
+                "pf": 0.9,
+                "net_usd": -4516.08
+              },
+              "2021": {
+                "trades": 1276,
+                "pf": 0.78,
+                "net_usd": -11837.93
+              },
+              "2022": {
+                "trades": 1253,
+                "pf": 1.01,
+                "net_usd": 413.32
+              },
+              "2023": {
+                "trades": 1216,
+                "pf": 1.0,
+                "net_usd": -231.5
+              },
+              "2024": {
+                "trades": 1394,
+                "pf": 0.91,
+                "net_usd": -5149.48
+              },
+              "2025": {
+                "trades": 1326,
+                "pf": 0.86,
+                "net_usd": -7794.77
+              },
+              "2026": {
+                "trades": 1164,
+                "pf": 0.94,
+                "net_usd": -2810.72
+              }
+            }
+          },
+          "stress_15x": {
+            "trades": 14291,
+            "trades_per_month": 99.2,
+            "wr": 0.3513,
+            "pf": 0.904,
+            "exp_r": -0.0631,
+            "net_usd": -56319.67,
+            "usd_per_month": -391.11,
+            "usd_per_trading_day": -18.62,
+            "max_dd_pct": 2.2993,
+            "long_trades": 6735,
+            "short_trades": 7556,
+            "years_positive": 1,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 1777,
+                "wr": 0.3405,
+                "pf": 0.86,
+                "net_usd": -10614.16
+              },
+              "EURJPY": {
+                "trades": 2148,
+                "wr": 0.3496,
+                "pf": 0.89,
+                "net_usd": -9857.23
+              },
+              "EURUSD": {
+                "trades": 1849,
+                "wr": 0.3461,
+                "pf": 0.87,
+                "net_usd": -10288.96
+              },
+              "GBPJPY": {
+                "trades": 2182,
+                "wr": 0.3561,
+                "pf": 0.92,
+                "net_usd": -6936.64
+              },
+              "GBPUSD": {
+                "trades": 1998,
+                "wr": 0.3514,
+                "pf": 0.91,
+                "net_usd": -7724.64
+              },
+              "USDJPY": {
+                "trades": 2028,
+                "wr": 0.3481,
+                "pf": 0.88,
+                "net_usd": -10038.96
+              },
+              "XAUUSD": {
+                "trades": 2309,
+                "wr": 0.3638,
+                "pf": 0.99,
+                "net_usd": -859.08
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1276,
+                "pf": 0.99,
+                "net_usd": -357.83
+              },
+              "2016": {
+                "trades": 1202,
+                "pf": 0.98,
+                "net_usd": -860.68
+              },
+              "2017": {
+                "trades": 1054,
+                "pf": 0.86,
+                "net_usd": -6026.57
+              },
+              "2018": {
+                "trades": 1033,
+                "pf": 1.03,
+                "net_usd": 1133.25
+              },
+              "2019": {
+                "trades": 981,
+                "pf": 0.82,
+                "net_usd": -7516.54
+              },
+              "2020": {
+                "trades": 1116,
+                "pf": 0.88,
+                "net_usd": -5566.05
+              },
+              "2021": {
+                "trades": 1276,
+                "pf": 0.76,
+                "net_usd": -13241.33
+              },
+              "2022": {
+                "trades": 1253,
+                "pf": 0.98,
+                "net_usd": -835.75
+              },
+              "2023": {
+                "trades": 1216,
+                "pf": 0.97,
+                "net_usd": -1484.42
+              },
+              "2024": {
+                "trades": 1394,
+                "pf": 0.88,
+                "net_usd": -7177.22
+              },
+              "2025": {
+                "trades": 1326,
+                "pf": 0.82,
+                "net_usd": -10330.71
+              },
+              "2026": {
+                "trades": 1164,
+                "pf": 0.91,
+                "net_usd": -4055.81
+              }
+            }
+          }
+        },
+        "0.15": {
+          "noswap": {
+            "trades": 8954,
+            "trades_per_month": 62.2,
+            "wr": 0.3541,
+            "pf": 0.935,
+            "exp_r": -0.0417,
+            "net_usd": -23330.64,
+            "usd_per_month": -162.02,
+            "usd_per_trading_day": -7.72,
+            "max_dd_pct": 1.0496,
+            "long_trades": 4234,
+            "short_trades": 4720,
+            "years_positive": 2,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 1008,
+                "wr": 0.3323,
+                "pf": 0.84,
+                "net_usd": -6627.45
+              },
+              "EURJPY": {
+                "trades": 1315,
+                "wr": 0.3688,
+                "pf": 1.0,
+                "net_usd": 50.91
+              },
+              "EURUSD": {
+                "trades": 1118,
+                "wr": 0.3372,
+                "pf": 0.86,
+                "net_usd": -6686.56
+              },
+              "GBPJPY": {
+                "trades": 1439,
+                "wr": 0.3523,
+                "pf": 0.92,
+                "net_usd": -4524.51
+              },
+              "GBPUSD": {
+                "trades": 1180,
+                "wr": 0.3712,
+                "pf": 1.01,
+                "net_usd": 546.43
+              },
+              "USDJPY": {
+                "trades": 1246,
+                "wr": 0.3395,
+                "pf": 0.86,
+                "net_usd": -7354.11
+              },
+              "XAUUSD": {
+                "trades": 1648,
+                "wr": 0.3677,
+                "pf": 1.02,
+                "net_usd": 1264.65
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 769,
+                "pf": 1.04,
+                "net_usd": 1162.95
+              },
+              "2016": {
+                "trades": 802,
+                "pf": 0.96,
+                "net_usd": -1182.21
+              },
+              "2017": {
+                "trades": 647,
+                "pf": 0.91,
+                "net_usd": -2294.82
+              },
+              "2018": {
+                "trades": 581,
+                "pf": 1.17,
+                "net_usd": 3754.25
+              },
+              "2019": {
+                "trades": 616,
+                "pf": 0.95,
+                "net_usd": -1228.58
+              },
+              "2020": {
+                "trades": 670,
+                "pf": 0.88,
+                "net_usd": -3417.01
+              },
+              "2021": {
+                "trades": 852,
+                "pf": 0.82,
+                "net_usd": -6559.42
+              },
+              "2022": {
+                "trades": 789,
+                "pf": 0.97,
+                "net_usd": -851.18
+              },
+              "2023": {
+                "trades": 674,
+                "pf": 0.99,
+                "net_usd": -391.74
+              },
+              "2024": {
+                "trades": 935,
+                "pf": 0.88,
+                "net_usd": -4487.01
+              },
+              "2025": {
+                "trades": 881,
+                "pf": 0.87,
+                "net_usd": -4852.65
+              },
+              "2026": {
+                "trades": 738,
+                "pf": 0.9,
+                "net_usd": -2983.22
+              }
+            }
+          },
+          "real_1x": {
+            "trades": 8954,
+            "trades_per_month": 62.2,
+            "wr": 0.3532,
+            "pf": 0.926,
+            "exp_r": -0.0481,
+            "net_usd": -26892.69,
+            "usd_per_month": -186.75,
+            "usd_per_trading_day": -8.89,
+            "max_dd_pct": 1.189,
+            "long_trades": 4234,
+            "short_trades": 4720,
+            "years_positive": 2,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 1008,
+                "wr": 0.3313,
+                "pf": 0.83,
+                "net_usd": -7189.96
+              },
+              "EURJPY": {
+                "trades": 1315,
+                "wr": 0.3673,
+                "pf": 0.99,
+                "net_usd": -562.83
+              },
+              "EURUSD": {
+                "trades": 1118,
+                "wr": 0.3381,
+                "pf": 0.85,
+                "net_usd": -7147.29
+              },
+              "GBPJPY": {
+                "trades": 1439,
+                "wr": 0.3502,
+                "pf": 0.91,
+                "net_usd": -5223.66
+              },
+              "GBPUSD": {
+                "trades": 1180,
+                "wr": 0.3712,
+                "pf": 1.0,
+                "net_usd": 19.3
+              },
+              "USDJPY": {
+                "trades": 1246,
+                "wr": 0.3379,
+                "pf": 0.85,
+                "net_usd": -7702.48
+              },
+              "XAUUSD": {
+                "trades": 1648,
+                "wr": 0.3671,
+                "pf": 1.01,
+                "net_usd": 914.22
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 769,
+                "pf": 1.04,
+                "net_usd": 1211.35
+              },
+              "2016": {
+                "trades": 802,
+                "pf": 0.97,
+                "net_usd": -995.74
+              },
+              "2017": {
+                "trades": 647,
+                "pf": 0.91,
+                "net_usd": -2262.7
+              },
+              "2018": {
+                "trades": 581,
+                "pf": 1.15,
+                "net_usd": 3357.0
+              },
+              "2019": {
+                "trades": 616,
+                "pf": 0.92,
+                "net_usd": -1918.75
+              },
+              "2020": {
+                "trades": 670,
+                "pf": 0.86,
+                "net_usd": -3968.87
+              },
+              "2021": {
+                "trades": 852,
+                "pf": 0.78,
+                "net_usd": -7890.56
+              },
+              "2022": {
+                "trades": 789,
+                "pf": 0.96,
+                "net_usd": -1324.36
+              },
+              "2023": {
+                "trades": 674,
+                "pf": 0.97,
+                "net_usd": -766.3
+              },
+              "2024": {
+                "trades": 935,
+                "pf": 0.88,
+                "net_usd": -4818.67
+              },
+              "2025": {
+                "trades": 881,
+                "pf": 0.87,
+                "net_usd": -4835.59
+              },
+              "2026": {
+                "trades": 738,
+                "pf": 0.91,
+                "net_usd": -2679.49
+              }
+            }
+          },
+          "stress_15x": {
+            "trades": 8954,
+            "trades_per_month": 62.2,
+            "wr": 0.3503,
+            "pf": 0.899,
+            "exp_r": -0.0663,
+            "net_usd": -37104.78,
+            "usd_per_month": -257.67,
+            "usd_per_trading_day": -12.27,
+            "max_dd_pct": 1.5485,
+            "long_trades": 4234,
+            "short_trades": 4720,
+            "years_positive": 2,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 1008,
+                "wr": 0.3284,
+                "pf": 0.8,
+                "net_usd": -8737.52
+              },
+              "EURJPY": {
+                "trades": 1315,
+                "wr": 0.365,
+                "pf": 0.96,
+                "net_usd": -2234.36
+              },
+              "EURUSD": {
+                "trades": 1118,
+                "wr": 0.3327,
+                "pf": 0.81,
+                "net_usd": -9013.5
+              },
+              "GBPJPY": {
+                "trades": 1439,
+                "wr": 0.3482,
+                "pf": 0.89,
+                "net_usd": -6505.94
+              },
+              "GBPUSD": {
+                "trades": 1180,
+                "wr": 0.3669,
+                "pf": 0.97,
+                "net_usd": -1258.65
+              },
+              "USDJPY": {
+                "trades": 1246,
+                "wr": 0.3347,
+                "pf": 0.82,
+                "net_usd": -9402.68
+              },
+              "XAUUSD": {
+                "trades": 1648,
+                "wr": 0.3659,
+                "pf": 1.0,
+                "net_usd": 47.86
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 769,
+                "pf": 1.02,
+                "net_usd": 569.5
+              },
+              "2016": {
+                "trades": 802,
+                "pf": 0.95,
+                "net_usd": -1673.76
+              },
+              "2017": {
+                "trades": 647,
+                "pf": 0.89,
+                "net_usd": -3001.45
+              },
+              "2018": {
+                "trades": 581,
+                "pf": 1.11,
+                "net_usd": 2529.97
+              },
+              "2019": {
+                "trades": 616,
+                "pf": 0.88,
+                "net_usd": -2992.38
+              },
+              "2020": {
+                "trades": 670,
+                "pf": 0.84,
+                "net_usd": -4440.38
+              },
+              "2021": {
+                "trades": 852,
+                "pf": 0.75,
+                "net_usd": -9441.77
+              },
+              "2022": {
+                "trades": 789,
+                "pf": 0.94,
+                "net_usd": -2025.16
+              },
+              "2023": {
+                "trades": 674,
+                "pf": 0.95,
+                "net_usd": -1438.51
+              },
+              "2024": {
+                "trades": 935,
+                "pf": 0.85,
+                "net_usd": -6042.35
+              },
+              "2025": {
+                "trades": 881,
+                "pf": 0.84,
+                "net_usd": -5895.0
+              },
+              "2026": {
+                "trades": 738,
+                "pf": 0.89,
+                "net_usd": -3253.51
+              }
+            }
+          }
+        },
+        "0.20": {
+          "noswap": {
+            "trades": 5028,
+            "trades_per_month": 34.9,
+            "wr": 0.3502,
+            "pf": 0.902,
+            "exp_r": -0.0634,
+            "net_usd": -19911.61,
+            "usd_per_month": -138.28,
+            "usd_per_trading_day": -6.58,
+            "max_dd_pct": 0.8033,
+            "long_trades": 2439,
+            "short_trades": 2589,
+            "years_positive": 3,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 526,
+                "wr": 0.3137,
+                "pf": 0.75,
+                "net_usd": -5714.14
+              },
+              "EURJPY": {
+                "trades": 692,
+                "wr": 0.3627,
+                "pf": 0.92,
+                "net_usd": -2151.56
+              },
+              "EURUSD": {
+                "trades": 628,
+                "wr": 0.3217,
+                "pf": 0.78,
+                "net_usd": -5704.66
+              },
+              "GBPJPY": {
+                "trades": 821,
+                "wr": 0.3484,
+                "pf": 0.91,
+                "net_usd": -3025.6
+              },
+              "GBPUSD": {
+                "trades": 642,
+                "wr": 0.366,
+                "pf": 0.99,
+                "net_usd": -375.41
+              },
+              "USDJPY": {
+                "trades": 689,
+                "wr": 0.3527,
+                "pf": 0.89,
+                "net_usd": -3059.46
+              },
+              "XAUUSD": {
+                "trades": 1030,
+                "wr": 0.368,
+                "pf": 1.0,
+                "net_usd": 119.21
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 433,
+                "pf": 0.83,
+                "net_usd": -3016.01
+              },
+              "2016": {
+                "trades": 497,
+                "pf": 0.84,
+                "net_usd": -3292.47
+              },
+              "2017": {
+                "trades": 349,
+                "pf": 0.85,
+                "net_usd": -2188.32
+              },
+              "2018": {
+                "trades": 300,
+                "pf": 1.11,
+                "net_usd": 1266.14
+              },
+              "2019": {
+                "trades": 366,
+                "pf": 0.95,
+                "net_usd": -727.87
+              },
+              "2020": {
+                "trades": 339,
+                "pf": 0.8,
+                "net_usd": -2817.69
+              },
+              "2021": {
+                "trades": 475,
+                "pf": 0.79,
+                "net_usd": -4274.13
+              },
+              "2022": {
+                "trades": 410,
+                "pf": 1.07,
+                "net_usd": 1097.94
+              },
+              "2023": {
+                "trades": 391,
+                "pf": 1.14,
+                "net_usd": 2039.7
+              },
+              "2024": {
+                "trades": 499,
+                "pf": 0.9,
+                "net_usd": -2026.12
+              },
+              "2025": {
+                "trades": 519,
+                "pf": 0.86,
+                "net_usd": -3070.1
+              },
+              "2026": {
+                "trades": 450,
+                "pf": 0.84,
+                "net_usd": -2902.66
+              }
+            }
+          },
+          "real_1x": {
+            "trades": 5028,
+            "trades_per_month": 34.9,
+            "wr": 0.3496,
+            "pf": 0.894,
+            "exp_r": -0.0689,
+            "net_usd": -21644.49,
+            "usd_per_month": -150.31,
+            "usd_per_trading_day": -7.16,
+            "max_dd_pct": 0.8749,
+            "long_trades": 2439,
+            "short_trades": 2589,
+            "years_positive": 3,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 526,
+                "wr": 0.3118,
+                "pf": 0.74,
+                "net_usd": -6012.25
+              },
+              "EURJPY": {
+                "trades": 692,
+                "wr": 0.3613,
+                "pf": 0.91,
+                "net_usd": -2440.32
+              },
+              "EURUSD": {
+                "trades": 628,
+                "wr": 0.3217,
+                "pf": 0.78,
+                "net_usd": -5969.57
+              },
+              "GBPJPY": {
+                "trades": 821,
+                "wr": 0.3484,
+                "pf": 0.9,
+                "net_usd": -3346.04
+              },
+              "GBPUSD": {
+                "trades": 642,
+                "wr": 0.366,
+                "pf": 0.97,
+                "net_usd": -674.28
+              },
+              "USDJPY": {
+                "trades": 689,
+                "wr": 0.3483,
+                "pf": 0.89,
+                "net_usd": -3101.22
+              },
+              "XAUUSD": {
+                "trades": 1030,
+                "wr": 0.3699,
+                "pf": 1.0,
+                "net_usd": -100.8
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 433,
+                "pf": 0.83,
+                "net_usd": -2879.65
+              },
+              "2016": {
+                "trades": 497,
+                "pf": 0.85,
+                "net_usd": -3098.15
+              },
+              "2017": {
+                "trades": 349,
+                "pf": 0.85,
+                "net_usd": -2147.16
+              },
+              "2018": {
+                "trades": 300,
+                "pf": 1.09,
+                "net_usd": 1061.56
+              },
+              "2019": {
+                "trades": 366,
+                "pf": 0.92,
+                "net_usd": -1095.71
+              },
+              "2020": {
+                "trades": 339,
+                "pf": 0.78,
+                "net_usd": -3089.22
+              },
+              "2021": {
+                "trades": 475,
+                "pf": 0.76,
+                "net_usd": -5038.02
+              },
+              "2022": {
+                "trades": 410,
+                "pf": 1.05,
+                "net_usd": 802.94
+              },
+              "2023": {
+                "trades": 391,
+                "pf": 1.12,
+                "net_usd": 1774.61
+              },
+              "2024": {
+                "trades": 499,
+                "pf": 0.89,
+                "net_usd": -2273.78
+              },
+              "2025": {
+                "trades": 519,
+                "pf": 0.86,
+                "net_usd": -2987.77
+              },
+              "2026": {
+                "trades": 450,
+                "pf": 0.85,
+                "net_usd": -2674.13
+              }
+            }
+          },
+          "stress_15x": {
+            "trades": 5028,
+            "trades_per_month": 34.9,
+            "wr": 0.3463,
+            "pf": 0.868,
+            "exp_r": -0.0868,
+            "net_usd": -27284.21,
+            "usd_per_month": -189.47,
+            "usd_per_trading_day": -9.02,
+            "max_dd_pct": 1.0991,
+            "long_trades": 2439,
+            "short_trades": 2589,
+            "years_positive": 3,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 526,
+                "wr": 0.308,
+                "pf": 0.7,
+                "net_usd": -6952.76
+              },
+              "EURJPY": {
+                "trades": 692,
+                "wr": 0.3569,
+                "pf": 0.88,
+                "net_usd": -3456.96
+              },
+              "EURUSD": {
+                "trades": 628,
+                "wr": 0.3169,
+                "pf": 0.74,
+                "net_usd": -6947.88
+              },
+              "GBPJPY": {
+                "trades": 821,
+                "wr": 0.3423,
+                "pf": 0.87,
+                "net_usd": -4283.6
+              },
+              "GBPUSD": {
+                "trades": 642,
+                "wr": 0.3614,
+                "pf": 0.95,
+                "net_usd": -1354.58
+              },
+              "USDJPY": {
+                "trades": 689,
+                "wr": 0.3483,
+                "pf": 0.87,
+                "net_usd": -3744.2
+              },
+              "XAUUSD": {
+                "trades": 1030,
+                "wr": 0.3689,
+                "pf": 0.99,
+                "net_usd": -544.22
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 433,
+                "pf": 0.82,
+                "net_usd": -3234.16
+              },
+              "2016": {
+                "trades": 497,
+                "pf": 0.82,
+                "net_usd": -3583.83
+              },
+              "2017": {
+                "trades": 349,
+                "pf": 0.82,
+                "net_usd": -2603.68
+              },
+              "2018": {
+                "trades": 300,
+                "pf": 1.07,
+                "net_usd": 832.92
+              },
+              "2019": {
+                "trades": 366,
+                "pf": 0.9,
+                "net_usd": -1506.04
+              },
+              "2020": {
+                "trades": 339,
+                "pf": 0.77,
+                "net_usd": -3319.9
+              },
+              "2021": {
+                "trades": 475,
+                "pf": 0.72,
+                "net_usd": -5809.76
+              },
+              "2022": {
+                "trades": 410,
+                "pf": 1.02,
+                "net_usd": 379.21
+              },
+              "2023": {
+                "trades": 391,
+                "pf": 1.1,
+                "net_usd": 1486.75
+              },
+              "2024": {
+                "trades": 499,
+                "pf": 0.85,
+                "net_usd": -3085.29
+              },
+              "2025": {
+                "trades": 519,
+                "pf": 0.83,
+                "net_usd": -3786.26
+              },
+              "2026": {
+                "trades": 450,
+                "pf": 0.84,
+                "net_usd": -3054.17
+              }
+            }
+          }
+        }
+      }
+    },
+    "xgb": {
+      "oos_ic_long_noswap": 0.01096,
+      "oos_ic_short_noswap": 0.00164,
+      "thresholds": {
+        "0.00": {
+          "noswap": {
+            "trades": 22345,
+            "trades_per_month": 155.2,
+            "wr": 0.3608,
+            "pf": 0.961,
+            "exp_r": -0.025,
+            "net_usd": -34912.77,
+            "usd_per_month": -242.45,
+            "usd_per_trading_day": -11.55,
+            "max_dd_pct": 1.5705,
+            "long_trades": 10375,
+            "short_trades": 11970,
+            "years_positive": 1,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 3081,
+                "wr": 0.3548,
+                "pf": 0.95,
+                "net_usd": -6561.86
+              },
+              "EURJPY": {
+                "trades": 3280,
+                "wr": 0.3595,
+                "pf": 0.95,
+                "net_usd": -6442.7
+              },
+              "EURUSD": {
+                "trades": 3101,
+                "wr": 0.3602,
+                "pf": 0.94,
+                "net_usd": -7586.43
+              },
+              "GBPJPY": {
+                "trades": 3307,
+                "wr": 0.368,
+                "pf": 0.98,
+                "net_usd": -2052.24
+              },
+              "GBPUSD": {
+                "trades": 3140,
+                "wr": 0.3717,
+                "pf": 1.02,
+                "net_usd": 2029.14
+              },
+              "USDJPY": {
+                "trades": 3257,
+                "wr": 0.3494,
+                "pf": 0.91,
+                "net_usd": -11467.48
+              },
+              "XAUUSD": {
+                "trades": 3179,
+                "wr": 0.3621,
+                "pf": 0.98,
+                "net_usd": -2831.2
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1888,
+                "pf": 0.97,
+                "net_usd": -2334.74
+              },
+              "2016": {
+                "trades": 1860,
+                "pf": 1.06,
+                "net_usd": 4239.77
+              },
+              "2017": {
+                "trades": 1769,
+                "pf": 0.95,
+                "net_usd": -3684.22
+              },
+              "2018": {
+                "trades": 1847,
+                "pf": 0.98,
+                "net_usd": -1388.12
+              },
+              "2019": {
+                "trades": 1700,
+                "pf": 0.96,
+                "net_usd": -2422.7
+              },
+              "2020": {
+                "trades": 1865,
+                "pf": 0.93,
+                "net_usd": -5169.83
+              },
+              "2021": {
+                "trades": 1857,
+                "pf": 0.88,
+                "net_usd": -9389.92
+              },
+              "2022": {
+                "trades": 1920,
+                "pf": 0.99,
+                "net_usd": -883.08
+              },
+              "2023": {
+                "trades": 1911,
+                "pf": 0.99,
+                "net_usd": -566.24
+              },
+              "2024": {
+                "trades": 1967,
+                "pf": 0.97,
+                "net_usd": -2336.9
+              },
+              "2025": {
+                "trades": 1930,
+                "pf": 0.95,
+                "net_usd": -4059.51
+              },
+              "2026": {
+                "trades": 1831,
+                "pf": 0.91,
+                "net_usd": -6917.28
+              }
+            }
+          },
+          "real_1x": {
+            "trades": 22345,
+            "trades_per_month": 155.2,
+            "wr": 0.3599,
+            "pf": 0.947,
+            "exp_r": -0.034,
+            "net_usd": -47543.6,
+            "usd_per_month": -330.16,
+            "usd_per_trading_day": -15.72,
+            "max_dd_pct": 2.0713,
+            "long_trades": 10375,
+            "short_trades": 11970,
+            "years_positive": 1,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 3081,
+                "wr": 0.3548,
+                "pf": 0.93,
+                "net_usd": -8401.39
+              },
+              "EURJPY": {
+                "trades": 3280,
+                "wr": 0.3585,
+                "pf": 0.94,
+                "net_usd": -8502.34
+              },
+              "EURUSD": {
+                "trades": 3101,
+                "wr": 0.3602,
+                "pf": 0.93,
+                "net_usd": -9062.24
+              },
+              "GBPJPY": {
+                "trades": 3307,
+                "wr": 0.3665,
+                "pf": 0.97,
+                "net_usd": -3806.11
+              },
+              "GBPUSD": {
+                "trades": 3140,
+                "wr": 0.3713,
+                "pf": 1.0,
+                "net_usd": 454.73
+              },
+              "USDJPY": {
+                "trades": 3257,
+                "wr": 0.3457,
+                "pf": 0.9,
+                "net_usd": -14066.37
+              },
+              "XAUUSD": {
+                "trades": 3179,
+                "wr": 0.3627,
+                "pf": 0.97,
+                "net_usd": -4159.88
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1888,
+                "pf": 0.96,
+                "net_usd": -3136.08
+              },
+              "2016": {
+                "trades": 1860,
+                "pf": 1.06,
+                "net_usd": 4162.38
+              },
+              "2017": {
+                "trades": 1769,
+                "pf": 0.94,
+                "net_usd": -4076.01
+              },
+              "2018": {
+                "trades": 1847,
+                "pf": 0.96,
+                "net_usd": -2748.23
+              },
+              "2019": {
+                "trades": 1700,
+                "pf": 0.93,
+                "net_usd": -4622.15
+              },
+              "2020": {
+                "trades": 1865,
+                "pf": 0.91,
+                "net_usd": -6897.17
+              },
+              "2021": {
+                "trades": 1857,
+                "pf": 0.85,
+                "net_usd": -11961.76
+              },
+              "2022": {
+                "trades": 1920,
+                "pf": 0.97,
+                "net_usd": -1956.8
+              },
+              "2023": {
+                "trades": 1911,
+                "pf": 0.98,
+                "net_usd": -1412.22
+              },
+              "2024": {
+                "trades": 1967,
+                "pf": 0.96,
+                "net_usd": -3358.29
+              },
+              "2025": {
+                "trades": 1930,
+                "pf": 0.94,
+                "net_usd": -4513.35
+              },
+              "2026": {
+                "trades": 1831,
+                "pf": 0.9,
+                "net_usd": -7023.91
+              }
+            }
+          },
+          "stress_15x": {
+            "trades": 22345,
+            "trades_per_month": 155.2,
+            "wr": 0.3558,
+            "pf": 0.917,
+            "exp_r": -0.0541,
+            "net_usd": -75488.16,
+            "usd_per_month": -524.22,
+            "usd_per_trading_day": -24.96,
+            "max_dd_pct": 3.1538,
+            "long_trades": 10375,
+            "short_trades": 11970,
+            "years_positive": 1,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 3081,
+                "wr": 0.3492,
+                "pf": 0.9,
+                "net_usd": -13153.02
+              },
+              "EURJPY": {
+                "trades": 3280,
+                "wr": 0.3552,
+                "pf": 0.91,
+                "net_usd": -12507.63
+              },
+              "EURUSD": {
+                "trades": 3101,
+                "wr": 0.3563,
+                "pf": 0.9,
+                "net_usd": -13125.15
+              },
+              "GBPJPY": {
+                "trades": 3307,
+                "wr": 0.3632,
+                "pf": 0.94,
+                "net_usd": -7398.24
+              },
+              "GBPUSD": {
+                "trades": 3140,
+                "wr": 0.3659,
+                "pf": 0.97,
+                "net_usd": -3632.65
+              },
+              "USDJPY": {
+                "trades": 3257,
+                "wr": 0.3408,
+                "pf": 0.86,
+                "net_usd": -19158.16
+              },
+              "XAUUSD": {
+                "trades": 3179,
+                "wr": 0.3602,
+                "pf": 0.95,
+                "net_usd": -6513.32
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1888,
+                "pf": 0.93,
+                "net_usd": -5349.63
+              },
+              "2016": {
+                "trades": 1860,
+                "pf": 1.03,
+                "net_usd": 1938.83
+              },
+              "2017": {
+                "trades": 1769,
+                "pf": 0.91,
+                "net_usd": -6597.11
+              },
+              "2018": {
+                "trades": 1847,
+                "pf": 0.93,
+                "net_usd": -5171.33
+              },
+              "2019": {
+                "trades": 1700,
+                "pf": 0.89,
+                "net_usd": -7922.42
+              },
+              "2020": {
+                "trades": 1865,
+                "pf": 0.89,
+                "net_usd": -8800.86
+              },
+              "2021": {
+                "trades": 1857,
+                "pf": 0.82,
+                "net_usd": -14138.03
+              },
+              "2022": {
+                "trades": 1920,
+                "pf": 0.96,
+                "net_usd": -3375.23
+              },
+              "2023": {
+                "trades": 1911,
+                "pf": 0.95,
+                "net_usd": -3696.37
+              },
+              "2024": {
+                "trades": 1967,
+                "pf": 0.92,
+                "net_usd": -6099.34
+              },
+              "2025": {
+                "trades": 1930,
+                "pf": 0.92,
+                "net_usd": -6623.89
+              },
+              "2026": {
+                "trades": 1831,
+                "pf": 0.87,
+                "net_usd": -9652.78
+              }
+            }
+          }
+        },
+        "0.05": {
+          "noswap": {
+            "trades": 17085,
+            "trades_per_month": 118.6,
+            "wr": 0.3612,
+            "pf": 0.963,
+            "exp_r": -0.0235,
+            "net_usd": -25095.11,
+            "usd_per_month": -174.27,
+            "usd_per_trading_day": -8.3,
+            "max_dd_pct": 1.1564,
+            "long_trades": 7960,
+            "short_trades": 9125,
+            "years_positive": 3,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 2173,
+                "wr": 0.3525,
+                "pf": 0.93,
+                "net_usd": -6123.67
+              },
+              "EURJPY": {
+                "trades": 2602,
+                "wr": 0.3609,
+                "pf": 0.96,
+                "net_usd": -4320.59
+              },
+              "EURUSD": {
+                "trades": 2225,
+                "wr": 0.3587,
+                "pf": 0.95,
+                "net_usd": -4437.11
+              },
+              "GBPJPY": {
+                "trades": 2587,
+                "wr": 0.3734,
+                "pf": 1.0,
+                "net_usd": 431.7
+              },
+              "GBPUSD": {
+                "trades": 2339,
+                "wr": 0.3566,
+                "pf": 0.96,
+                "net_usd": -3667.5
+              },
+              "USDJPY": {
+                "trades": 2478,
+                "wr": 0.3579,
+                "pf": 0.93,
+                "net_usd": -7292.69
+              },
+              "XAUUSD": {
+                "trades": 2681,
+                "wr": 0.3659,
+                "pf": 1.0,
+                "net_usd": 314.75
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1482,
+                "pf": 0.98,
+                "net_usd": -1357.98
+              },
+              "2016": {
+                "trades": 1431,
+                "pf": 1.02,
+                "net_usd": 1327.87
+              },
+              "2017": {
+                "trades": 1292,
+                "pf": 0.97,
+                "net_usd": -1534.32
+              },
+              "2018": {
+                "trades": 1284,
+                "pf": 1.03,
+                "net_usd": 1607.37
+              },
+              "2019": {
+                "trades": 1205,
+                "pf": 0.93,
+                "net_usd": -3261.59
+              },
+              "2020": {
+                "trades": 1335,
+                "pf": 0.94,
+                "net_usd": -2955.9
+              },
+              "2021": {
+                "trades": 1501,
+                "pf": 0.86,
+                "net_usd": -8900.87
+              },
+              "2022": {
+                "trades": 1488,
+                "pf": 1.04,
+                "net_usd": 2539.25
+              },
+              "2023": {
+                "trades": 1449,
+                "pf": 1.0,
+                "net_usd": -17.84
+              },
+              "2024": {
+                "trades": 1650,
+                "pf": 0.96,
+                "net_usd": -2399.85
+              },
+              "2025": {
+                "trades": 1571,
+                "pf": 0.91,
+                "net_usd": -5682.86
+              },
+              "2026": {
+                "trades": 1397,
+                "pf": 0.92,
+                "net_usd": -4458.38
+              }
+            }
+          },
+          "real_1x": {
+            "trades": 17085,
+            "trades_per_month": 118.6,
+            "wr": 0.3603,
+            "pf": 0.951,
+            "exp_r": -0.0313,
+            "net_usd": -33443.94,
+            "usd_per_month": -232.25,
+            "usd_per_trading_day": -11.06,
+            "max_dd_pct": 1.4515,
+            "long_trades": 7960,
+            "short_trades": 9125,
+            "years_positive": 3,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 2173,
+                "wr": 0.352,
+                "pf": 0.92,
+                "net_usd": -7415.06
+              },
+              "EURJPY": {
+                "trades": 2602,
+                "wr": 0.3586,
+                "pf": 0.94,
+                "net_usd": -5801.43
+              },
+              "EURUSD": {
+                "trades": 2225,
+                "wr": 0.3591,
+                "pf": 0.94,
+                "net_usd": -5447.26
+              },
+              "GBPJPY": {
+                "trades": 2587,
+                "wr": 0.3726,
+                "pf": 0.99,
+                "net_usd": -980.7
+              },
+              "GBPUSD": {
+                "trades": 2339,
+                "wr": 0.3566,
+                "pf": 0.95,
+                "net_usd": -4808.68
+              },
+              "USDJPY": {
+                "trades": 2478,
+                "wr": 0.3551,
+                "pf": 0.92,
+                "net_usd": -8543.48
+              },
+              "XAUUSD": {
+                "trades": 2681,
+                "wr": 0.3655,
+                "pf": 1.0,
+                "net_usd": -447.33
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1482,
+                "pf": 0.97,
+                "net_usd": -1803.13
+              },
+              "2016": {
+                "trades": 1431,
+                "pf": 1.03,
+                "net_usd": 1494.4
+              },
+              "2017": {
+                "trades": 1292,
+                "pf": 0.97,
+                "net_usd": -1716.74
+              },
+              "2018": {
+                "trades": 1284,
+                "pf": 1.01,
+                "net_usd": 754.18
+              },
+              "2019": {
+                "trades": 1205,
+                "pf": 0.9,
+                "net_usd": -4718.17
+              },
+              "2020": {
+                "trades": 1335,
+                "pf": 0.92,
+                "net_usd": -4206.74
+              },
+              "2021": {
+                "trades": 1501,
+                "pf": 0.82,
+                "net_usd": -11064.29
+              },
+              "2022": {
+                "trades": 1488,
+                "pf": 1.03,
+                "net_usd": 1658.16
+              },
+              "2023": {
+                "trades": 1449,
+                "pf": 0.99,
+                "net_usd": -672.6
+              },
+              "2024": {
+                "trades": 1650,
+                "pf": 0.95,
+                "net_usd": -3143.02
+              },
+              "2025": {
+                "trades": 1571,
+                "pf": 0.91,
+                "net_usd": -5858.58
+              },
+              "2026": {
+                "trades": 1397,
+                "pf": 0.93,
+                "net_usd": -4167.41
+              }
+            }
+          },
+          "stress_15x": {
+            "trades": 17085,
+            "trades_per_month": 118.6,
+            "wr": 0.3573,
+            "pf": 0.924,
+            "exp_r": -0.0493,
+            "net_usd": -52668.76,
+            "usd_per_month": -365.76,
+            "usd_per_trading_day": -17.42,
+            "max_dd_pct": 2.1711,
+            "long_trades": 7960,
+            "short_trades": 9125,
+            "years_positive": 2,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 2173,
+                "wr": 0.3474,
+                "pf": 0.88,
+                "net_usd": -10985.77
+              },
+              "EURJPY": {
+                "trades": 2602,
+                "wr": 0.357,
+                "pf": 0.92,
+                "net_usd": -8470.77
+              },
+              "EURUSD": {
+                "trades": 2225,
+                "wr": 0.3555,
+                "pf": 0.91,
+                "net_usd": -8602.71
+              },
+              "GBPJPY": {
+                "trades": 2587,
+                "wr": 0.3676,
+                "pf": 0.96,
+                "net_usd": -4256.66
+              },
+              "GBPUSD": {
+                "trades": 2339,
+                "wr": 0.3536,
+                "pf": 0.93,
+                "net_usd": -7083.36
+              },
+              "USDJPY": {
+                "trades": 2478,
+                "wr": 0.3527,
+                "pf": 0.89,
+                "net_usd": -11669.67
+              },
+              "XAUUSD": {
+                "trades": 2681,
+                "wr": 0.3648,
+                "pf": 0.98,
+                "net_usd": -1599.82
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 1482,
+                "pf": 0.95,
+                "net_usd": -3130.26
+              },
+              "2016": {
+                "trades": 1431,
+                "pf": 1.0,
+                "net_usd": 1.33
+              },
+              "2017": {
+                "trades": 1292,
+                "pf": 0.94,
+                "net_usd": -3086.13
+              },
+              "2018": {
+                "trades": 1284,
+                "pf": 0.99,
+                "net_usd": -511.13
+              },
+              "2019": {
+                "trades": 1205,
+                "pf": 0.86,
+                "net_usd": -7075.4
+              },
+              "2020": {
+                "trades": 1335,
+                "pf": 0.89,
+                "net_usd": -5831.3
+              },
+              "2021": {
+                "trades": 1501,
+                "pf": 0.8,
+                "net_usd": -12921.64
+              },
+              "2022": {
+                "trades": 1488,
+                "pf": 1.0,
+                "net_usd": 94.37
+              },
+              "2023": {
+                "trades": 1449,
+                "pf": 0.97,
+                "net_usd": -1820.67
+              },
+              "2024": {
+                "trades": 1650,
+                "pf": 0.93,
+                "net_usd": -4973.94
+              },
+              "2025": {
+                "trades": 1571,
+                "pf": 0.88,
+                "net_usd": -7840.9
+              },
+              "2026": {
+                "trades": 1397,
+                "pf": 0.9,
+                "net_usd": -5573.09
+              }
+            }
+          }
+        },
+        "0.10": {
+          "noswap": {
+            "trades": 10407,
+            "trades_per_month": 72.3,
+            "wr": 0.3569,
+            "pf": 0.94,
+            "exp_r": -0.0384,
+            "net_usd": -24952.92,
+            "usd_per_month": -173.28,
+            "usd_per_trading_day": -8.25,
+            "max_dd_pct": 1.1073,
+            "long_trades": 4963,
+            "short_trades": 5444,
+            "years_positive": 3,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 1222,
+                "wr": 0.3273,
+                "pf": 0.81,
+                "net_usd": -9630.59
+              },
+              "EURJPY": {
+                "trades": 1538,
+                "wr": 0.3635,
+                "pf": 0.96,
+                "net_usd": -2337.27
+              },
+              "EURUSD": {
+                "trades": 1241,
+                "wr": 0.3546,
+                "pf": 0.93,
+                "net_usd": -3713.5
+              },
+              "GBPJPY": {
+                "trades": 1641,
+                "wr": 0.3656,
+                "pf": 0.98,
+                "net_usd": -1479.89
+              },
+              "GBPUSD": {
+                "trades": 1372,
+                "wr": 0.3571,
+                "pf": 0.95,
+                "net_usd": -2961.39
+              },
+              "USDJPY": {
+                "trades": 1486,
+                "wr": 0.3553,
+                "pf": 0.92,
+                "net_usd": -5007.03
+              },
+              "XAUUSD": {
+                "trades": 1907,
+                "wr": 0.3655,
+                "pf": 1.0,
+                "net_usd": 176.76
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 879,
+                "pf": 1.06,
+                "net_usd": 2002.98
+              },
+              "2016": {
+                "trades": 880,
+                "pf": 0.95,
+                "net_usd": -1820.21
+              },
+              "2017": {
+                "trades": 766,
+                "pf": 0.87,
+                "net_usd": -3943.28
+              },
+              "2018": {
+                "trades": 687,
+                "pf": 1.16,
+                "net_usd": 4025.87
+              },
+              "2019": {
+                "trades": 677,
+                "pf": 0.93,
+                "net_usd": -1923.87
+              },
+              "2020": {
+                "trades": 768,
+                "pf": 0.92,
+                "net_usd": -2402.34
+              },
+              "2021": {
+                "trades": 993,
+                "pf": 0.85,
+                "net_usd": -6241.38
+              },
+              "2022": {
+                "trades": 884,
+                "pf": 0.93,
+                "net_usd": -2339.1
+              },
+              "2023": {
+                "trades": 811,
+                "pf": 0.99,
+                "net_usd": -213.93
+              },
+              "2024": {
+                "trades": 1110,
+                "pf": 1.0,
+                "net_usd": 124.77
+              },
+              "2025": {
+                "trades": 1057,
+                "pf": 0.85,
+                "net_usd": -6411.62
+              },
+              "2026": {
+                "trades": 895,
+                "pf": 0.84,
+                "net_usd": -5810.81
+              }
+            }
+          },
+          "real_1x": {
+            "trades": 10407,
+            "trades_per_month": 72.3,
+            "wr": 0.3557,
+            "pf": 0.931,
+            "exp_r": -0.0446,
+            "net_usd": -28999.34,
+            "usd_per_month": -201.38,
+            "usd_per_trading_day": -9.59,
+            "max_dd_pct": 1.2746,
+            "long_trades": 4963,
+            "short_trades": 5444,
+            "years_positive": 2,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 1222,
+                "wr": 0.3265,
+                "pf": 0.8,
+                "net_usd": -10326.21
+              },
+              "EURJPY": {
+                "trades": 1538,
+                "wr": 0.3615,
+                "pf": 0.95,
+                "net_usd": -3057.24
+              },
+              "EURUSD": {
+                "trades": 1241,
+                "wr": 0.3546,
+                "pf": 0.91,
+                "net_usd": -4270.77
+              },
+              "GBPJPY": {
+                "trades": 1641,
+                "wr": 0.365,
+                "pf": 0.97,
+                "net_usd": -2248.45
+              },
+              "GBPUSD": {
+                "trades": 1372,
+                "wr": 0.3557,
+                "pf": 0.93,
+                "net_usd": -3601.48
+              },
+              "USDJPY": {
+                "trades": 1486,
+                "wr": 0.352,
+                "pf": 0.91,
+                "net_usd": -5236.8
+              },
+              "XAUUSD": {
+                "trades": 1907,
+                "wr": 0.3655,
+                "pf": 1.0,
+                "net_usd": -258.4
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 879,
+                "pf": 1.06,
+                "net_usd": 2072.64
+              },
+              "2016": {
+                "trades": 880,
+                "pf": 0.96,
+                "net_usd": -1540.2
+              },
+              "2017": {
+                "trades": 766,
+                "pf": 0.87,
+                "net_usd": -3940.79
+              },
+              "2018": {
+                "trades": 687,
+                "pf": 1.14,
+                "net_usd": 3630.82
+              },
+              "2019": {
+                "trades": 677,
+                "pf": 0.9,
+                "net_usd": -2692.89
+              },
+              "2020": {
+                "trades": 768,
+                "pf": 0.9,
+                "net_usd": -3096.68
+              },
+              "2021": {
+                "trades": 993,
+                "pf": 0.81,
+                "net_usd": -7820.98
+              },
+              "2022": {
+                "trades": 884,
+                "pf": 0.92,
+                "net_usd": -2885.2
+              },
+              "2023": {
+                "trades": 811,
+                "pf": 0.98,
+                "net_usd": -674.37
+              },
+              "2024": {
+                "trades": 1110,
+                "pf": 0.99,
+                "net_usd": -297.3
+              },
+              "2025": {
+                "trades": 1057,
+                "pf": 0.86,
+                "net_usd": -6331.96
+              },
+              "2026": {
+                "trades": 895,
+                "pf": 0.85,
+                "net_usd": -5422.42
+              }
+            }
+          },
+          "stress_15x": {
+            "trades": 10407,
+            "trades_per_month": 72.3,
+            "wr": 0.3517,
+            "pf": 0.901,
+            "exp_r": -0.0646,
+            "net_usd": -42050.64,
+            "usd_per_month": -292.02,
+            "usd_per_trading_day": -13.91,
+            "max_dd_pct": 1.7313,
+            "long_trades": 4963,
+            "short_trades": 5444,
+            "years_positive": 2,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 1222,
+                "wr": 0.3224,
+                "pf": 0.77,
+                "net_usd": -12081.22
+              },
+              "EURJPY": {
+                "trades": 1538,
+                "wr": 0.3576,
+                "pf": 0.92,
+                "net_usd": -5150.94
+              },
+              "EURUSD": {
+                "trades": 1241,
+                "wr": 0.3505,
+                "pf": 0.88,
+                "net_usd": -5948.13
+              },
+              "GBPJPY": {
+                "trades": 1641,
+                "wr": 0.3608,
+                "pf": 0.94,
+                "net_usd": -4234.0
+              },
+              "GBPUSD": {
+                "trades": 1372,
+                "wr": 0.3506,
+                "pf": 0.91,
+                "net_usd": -5271.43
+              },
+              "USDJPY": {
+                "trades": 1486,
+                "wr": 0.3452,
+                "pf": 0.87,
+                "net_usd": -8073.87
+              },
+              "XAUUSD": {
+                "trades": 1907,
+                "wr": 0.3644,
+                "pf": 0.98,
+                "net_usd": -1291.05
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 879,
+                "pf": 1.01,
+                "net_usd": 207.92
+              },
+              "2016": {
+                "trades": 880,
+                "pf": 0.93,
+                "net_usd": -2348.62
+              },
+              "2017": {
+                "trades": 766,
+                "pf": 0.85,
+                "net_usd": -4758.31
+              },
+              "2018": {
+                "trades": 687,
+                "pf": 1.1,
+                "net_usd": 2713.11
+              },
+              "2019": {
+                "trades": 677,
+                "pf": 0.87,
+                "net_usd": -3501.58
+              },
+              "2020": {
+                "trades": 768,
+                "pf": 0.88,
+                "net_usd": -3714.47
+              },
+              "2021": {
+                "trades": 993,
+                "pf": 0.78,
+                "net_usd": -9201.68
+              },
+              "2022": {
+                "trades": 884,
+                "pf": 0.89,
+                "net_usd": -3997.33
+              },
+              "2023": {
+                "trades": 811,
+                "pf": 0.96,
+                "net_usd": -1295.49
+              },
+              "2024": {
+                "trades": 1110,
+                "pf": 0.96,
+                "net_usd": -1995.31
+              },
+              "2025": {
+                "trades": 1057,
+                "pf": 0.82,
+                "net_usd": -8024.52
+              },
+              "2026": {
+                "trades": 895,
+                "pf": 0.83,
+                "net_usd": -6134.36
+              }
+            }
+          }
+        },
+        "0.15": {
+          "noswap": {
+            "trades": 5341,
+            "trades_per_month": 37.1,
+            "wr": 0.3554,
+            "pf": 0.933,
+            "exp_r": -0.0426,
+            "net_usd": -14214.94,
+            "usd_per_month": -98.71,
+            "usd_per_trading_day": -4.7,
+            "max_dd_pct": 0.6114,
+            "long_trades": 2686,
+            "short_trades": 2655,
+            "years_positive": 4,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 572,
+                "wr": 0.3112,
+                "pf": 0.74,
+                "net_usd": -6566.12
+              },
+              "EURJPY": {
+                "trades": 742,
+                "wr": 0.3679,
+                "pf": 0.97,
+                "net_usd": -999.34
+              },
+              "EURUSD": {
+                "trades": 592,
+                "wr": 0.3361,
+                "pf": 0.84,
+                "net_usd": -3888.39
+              },
+              "GBPJPY": {
+                "trades": 855,
+                "wr": 0.3708,
+                "pf": 0.99,
+                "net_usd": -412.81
+              },
+              "GBPUSD": {
+                "trades": 649,
+                "wr": 0.3667,
+                "pf": 1.02,
+                "net_usd": 485.91
+              },
+              "USDJPY": {
+                "trades": 738,
+                "wr": 0.3482,
+                "pf": 0.87,
+                "net_usd": -3775.07
+              },
+              "XAUUSD": {
+                "trades": 1193,
+                "wr": 0.3655,
+                "pf": 1.02,
+                "net_usd": 940.87
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 429,
+                "pf": 1.03,
+                "net_usd": 430.0
+              },
+              "2016": {
+                "trades": 509,
+                "pf": 0.82,
+                "net_usd": -3709.82
+              },
+              "2017": {
+                "trades": 402,
+                "pf": 0.82,
+                "net_usd": -2989.72
+              },
+              "2018": {
+                "trades": 307,
+                "pf": 1.31,
+                "net_usd": 3397.65
+              },
+              "2019": {
+                "trades": 351,
+                "pf": 1.17,
+                "net_usd": 2188.1
+              },
+              "2020": {
+                "trades": 352,
+                "pf": 0.78,
+                "net_usd": -3234.55
+              },
+              "2021": {
+                "trades": 541,
+                "pf": 0.77,
+                "net_usd": -5297.54
+              },
+              "2022": {
+                "trades": 398,
+                "pf": 0.93,
+                "net_usd": -1096.47
+              },
+              "2023": {
+                "trades": 368,
+                "pf": 1.06,
+                "net_usd": 888.7
+              },
+              "2024": {
+                "trades": 562,
+                "pf": 0.88,
+                "net_usd": -2800.07
+              },
+              "2025": {
+                "trades": 609,
+                "pf": 0.99,
+                "net_usd": -259.15
+              },
+              "2026": {
+                "trades": 513,
+                "pf": 0.92,
+                "net_usd": -1732.07
+              }
+            }
+          },
+          "real_1x": {
+            "trades": 5341,
+            "trades_per_month": 37.1,
+            "wr": 0.3542,
+            "pf": 0.927,
+            "exp_r": -0.0471,
+            "net_usd": -15723.32,
+            "usd_per_month": -109.19,
+            "usd_per_trading_day": -5.2,
+            "max_dd_pct": 0.6822,
+            "long_trades": 2686,
+            "short_trades": 2655,
+            "years_positive": 4,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 572,
+                "wr": 0.3094,
+                "pf": 0.73,
+                "net_usd": -6872.72
+              },
+              "EURJPY": {
+                "trades": 742,
+                "wr": 0.3666,
+                "pf": 0.96,
+                "net_usd": -1260.25
+              },
+              "EURUSD": {
+                "trades": 592,
+                "wr": 0.3345,
+                "pf": 0.83,
+                "net_usd": -4115.09
+              },
+              "GBPJPY": {
+                "trades": 855,
+                "wr": 0.3684,
+                "pf": 0.98,
+                "net_usd": -737.56
+              },
+              "GBPUSD": {
+                "trades": 649,
+                "wr": 0.3667,
+                "pf": 1.01,
+                "net_usd": 193.34
+              },
+              "USDJPY": {
+                "trades": 738,
+                "wr": 0.3469,
+                "pf": 0.88,
+                "net_usd": -3588.18
+              },
+              "XAUUSD": {
+                "trades": 1193,
+                "wr": 0.3655,
+                "pf": 1.01,
+                "net_usd": 657.14
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 429,
+                "pf": 1.04,
+                "net_usd": 620.44
+              },
+              "2016": {
+                "trades": 509,
+                "pf": 0.83,
+                "net_usd": -3484.7
+              },
+              "2017": {
+                "trades": 402,
+                "pf": 0.83,
+                "net_usd": -2872.5
+              },
+              "2018": {
+                "trades": 307,
+                "pf": 1.29,
+                "net_usd": 3216.0
+              },
+              "2019": {
+                "trades": 351,
+                "pf": 1.14,
+                "net_usd": 1849.89
+              },
+              "2020": {
+                "trades": 352,
+                "pf": 0.76,
+                "net_usd": -3552.23
+              },
+              "2021": {
+                "trades": 541,
+                "pf": 0.73,
+                "net_usd": -6281.26
+              },
+              "2022": {
+                "trades": 398,
+                "pf": 0.92,
+                "net_usd": -1314.82
+              },
+              "2023": {
+                "trades": 368,
+                "pf": 1.04,
+                "net_usd": 588.52
+              },
+              "2024": {
+                "trades": 562,
+                "pf": 0.87,
+                "net_usd": -3002.16
+              },
+              "2025": {
+                "trades": 609,
+                "pf": 1.0,
+                "net_usd": -117.4
+              },
+              "2026": {
+                "trades": 513,
+                "pf": 0.93,
+                "net_usd": -1373.1
+              }
+            }
+          },
+          "stress_15x": {
+            "trades": 5341,
+            "trades_per_month": 37.1,
+            "wr": 0.3499,
+            "pf": 0.9,
+            "exp_r": -0.0655,
+            "net_usd": -21865.71,
+            "usd_per_month": -151.85,
+            "usd_per_trading_day": -7.23,
+            "max_dd_pct": 0.9102,
+            "long_trades": 2686,
+            "short_trades": 2655,
+            "years_positive": 4,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 572,
+                "wr": 0.2955,
+                "pf": 0.67,
+                "net_usd": -8433.79
+              },
+              "EURJPY": {
+                "trades": 742,
+                "wr": 0.3625,
+                "pf": 0.93,
+                "net_usd": -2063.51
+              },
+              "EURUSD": {
+                "trades": 592,
+                "wr": 0.3311,
+                "pf": 0.8,
+                "net_usd": -5062.48
+              },
+              "GBPJPY": {
+                "trades": 855,
+                "wr": 0.3614,
+                "pf": 0.95,
+                "net_usd": -1745.68
+              },
+              "GBPUSD": {
+                "trades": 649,
+                "wr": 0.3621,
+                "pf": 0.99,
+                "net_usd": -334.17
+              },
+              "USDJPY": {
+                "trades": 738,
+                "wr": 0.3455,
+                "pf": 0.85,
+                "net_usd": -4453.21
+              },
+              "XAUUSD": {
+                "trades": 1193,
+                "wr": 0.3655,
+                "pf": 1.0,
+                "net_usd": 227.12
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 429,
+                "pf": 1.01,
+                "net_usd": 193.25
+              },
+              "2016": {
+                "trades": 509,
+                "pf": 0.81,
+                "net_usd": -4071.64
+              },
+              "2017": {
+                "trades": 402,
+                "pf": 0.79,
+                "net_usd": -3564.09
+              },
+              "2018": {
+                "trades": 307,
+                "pf": 1.23,
+                "net_usd": 2598.18
+              },
+              "2019": {
+                "trades": 351,
+                "pf": 1.11,
+                "net_usd": 1502.84
+              },
+              "2020": {
+                "trades": 352,
+                "pf": 0.74,
+                "net_usd": -3785.14
+              },
+              "2021": {
+                "trades": 541,
+                "pf": 0.71,
+                "net_usd": -6957.25
+              },
+              "2022": {
+                "trades": 398,
+                "pf": 0.89,
+                "net_usd": -1730.04
+              },
+              "2023": {
+                "trades": 368,
+                "pf": 1.02,
+                "net_usd": 336.76
+              },
+              "2024": {
+                "trades": 562,
+                "pf": 0.84,
+                "net_usd": -3833.96
+              },
+              "2025": {
+                "trades": 609,
+                "pf": 0.97,
+                "net_usd": -824.13
+              },
+              "2026": {
+                "trades": 513,
+                "pf": 0.92,
+                "net_usd": -1730.49
+              }
+            }
+          }
+        },
+        "0.20": {
+          "noswap": {
+            "trades": 2398,
+            "trades_per_month": 16.7,
+            "wr": 0.3545,
+            "pf": 0.933,
+            "exp_r": -0.0426,
+            "net_usd": -6387.63,
+            "usd_per_month": -44.36,
+            "usd_per_trading_day": -2.11,
+            "max_dd_pct": 0.258,
+            "long_trades": 1342,
+            "short_trades": 1056,
+            "years_positive": 4,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 224,
+                "wr": 0.2946,
+                "pf": 0.69,
+                "net_usd": -3127.33
+              },
+              "EURJPY": {
+                "trades": 314,
+                "wr": 0.379,
+                "pf": 1.01,
+                "net_usd": 155.37
+              },
+              "EURUSD": {
+                "trades": 247,
+                "wr": 0.3563,
+                "pf": 0.99,
+                "net_usd": -97.34
+              },
+              "GBPJPY": {
+                "trades": 413,
+                "wr": 0.3414,
+                "pf": 0.84,
+                "net_usd": -2723.39
+              },
+              "GBPUSD": {
+                "trades": 262,
+                "wr": 0.3893,
+                "pf": 1.13,
+                "net_usd": 1281.73
+              },
+              "USDJPY": {
+                "trades": 315,
+                "wr": 0.3556,
+                "pf": 0.89,
+                "net_usd": -1410.86
+              },
+              "XAUUSD": {
+                "trades": 623,
+                "wr": 0.3563,
+                "pf": 0.98,
+                "net_usd": -465.81
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 218,
+                "pf": 0.84,
+                "net_usd": -1421.37
+              },
+              "2016": {
+                "trades": 261,
+                "pf": 0.88,
+                "net_usd": -1202.07
+              },
+              "2017": {
+                "trades": 170,
+                "pf": 0.91,
+                "net_usd": -626.86
+              },
+              "2018": {
+                "trades": 121,
+                "pf": 1.38,
+                "net_usd": 1629.01
+              },
+              "2019": {
+                "trades": 171,
+                "pf": 0.93,
+                "net_usd": -472.32
+              },
+              "2020": {
+                "trades": 130,
+                "pf": 0.68,
+                "net_usd": -1791.53
+              },
+              "2021": {
+                "trades": 239,
+                "pf": 0.8,
+                "net_usd": -2007.67
+              },
+              "2022": {
+                "trades": 147,
+                "pf": 1.12,
+                "net_usd": 632.01
+              },
+              "2023": {
+                "trades": 181,
+                "pf": 1.02,
+                "net_usd": 142.91
+              },
+              "2024": {
+                "trades": 209,
+                "pf": 1.07,
+                "net_usd": 593.13
+              },
+              "2025": {
+                "trades": 295,
+                "pf": 0.98,
+                "net_usd": -203.37
+              },
+              "2026": {
+                "trades": 256,
+                "pf": 0.85,
+                "net_usd": -1659.5
+              }
+            }
+          },
+          "real_1x": {
+            "trades": 2398,
+            "trades_per_month": 16.7,
+            "wr": 0.3545,
+            "pf": 0.931,
+            "exp_r": -0.0444,
+            "net_usd": -6649.33,
+            "usd_per_month": -46.18,
+            "usd_per_trading_day": -2.2,
+            "max_dd_pct": 0.2686,
+            "long_trades": 1342,
+            "short_trades": 1056,
+            "years_positive": 3,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 224,
+                "wr": 0.2946,
+                "pf": 0.67,
+                "net_usd": -3252.31
+              },
+              "EURJPY": {
+                "trades": 314,
+                "wr": 0.379,
+                "pf": 1.01,
+                "net_usd": 143.49
+              },
+              "EURUSD": {
+                "trades": 247,
+                "wr": 0.3522,
+                "pf": 0.98,
+                "net_usd": -212.77
+              },
+              "GBPJPY": {
+                "trades": 413,
+                "wr": 0.3414,
+                "pf": 0.83,
+                "net_usd": -2838.8
+              },
+              "GBPUSD": {
+                "trades": 262,
+                "wr": 0.3893,
+                "pf": 1.11,
+                "net_usd": 1156.31
+              },
+              "USDJPY": {
+                "trades": 315,
+                "wr": 0.3587,
+                "pf": 0.92,
+                "net_usd": -1059.79
+              },
+              "XAUUSD": {
+                "trades": 623,
+                "wr": 0.3563,
+                "pf": 0.98,
+                "net_usd": -585.47
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 218,
+                "pf": 0.85,
+                "net_usd": -1300.87
+              },
+              "2016": {
+                "trades": 261,
+                "pf": 0.9,
+                "net_usd": -1013.6
+              },
+              "2017": {
+                "trades": 170,
+                "pf": 0.92,
+                "net_usd": -535.98
+              },
+              "2018": {
+                "trades": 121,
+                "pf": 1.36,
+                "net_usd": 1549.36
+              },
+              "2019": {
+                "trades": 171,
+                "pf": 0.92,
+                "net_usd": -556.16
+              },
+              "2020": {
+                "trades": 130,
+                "pf": 0.67,
+                "net_usd": -1898.53
+              },
+              "2021": {
+                "trades": 239,
+                "pf": 0.77,
+                "net_usd": -2357.33
+              },
+              "2022": {
+                "trades": 147,
+                "pf": 1.09,
+                "net_usd": 506.47
+              },
+              "2023": {
+                "trades": 181,
+                "pf": 1.0,
+                "net_usd": -20.38
+              },
+              "2024": {
+                "trades": 209,
+                "pf": 1.07,
+                "net_usd": 583.58
+              },
+              "2025": {
+                "trades": 295,
+                "pf": 0.99,
+                "net_usd": -122.45
+              },
+              "2026": {
+                "trades": 256,
+                "pf": 0.86,
+                "net_usd": -1483.42
+              }
+            }
+          },
+          "stress_15x": {
+            "trades": 2398,
+            "trades_per_month": 16.7,
+            "wr": 0.349,
+            "pf": 0.898,
+            "exp_r": -0.0664,
+            "net_usd": -9955.35,
+            "usd_per_month": -69.13,
+            "usd_per_trading_day": -3.29,
+            "max_dd_pct": 0.4006,
+            "long_trades": 1342,
+            "short_trades": 1056,
+            "years_positive": 3,
+            "total_years": 12,
+            "by_symbol": {
+              "AUDUSD": {
+                "trades": 224,
+                "wr": 0.2857,
+                "pf": 0.66,
+                "net_usd": -3494.02
+              },
+              "EURJPY": {
+                "trades": 314,
+                "wr": 0.3726,
+                "pf": 0.96,
+                "net_usd": -460.54
+              },
+              "EURUSD": {
+                "trades": 247,
+                "wr": 0.3441,
+                "pf": 0.93,
+                "net_usd": -670.41
+              },
+              "GBPJPY": {
+                "trades": 413,
+                "wr": 0.3317,
+                "pf": 0.79,
+                "net_usd": -3547.68
+              },
+              "GBPUSD": {
+                "trades": 262,
+                "wr": 0.3893,
+                "pf": 1.09,
+                "net_usd": 954.44
+              },
+              "USDJPY": {
+                "trades": 315,
+                "wr": 0.3524,
+                "pf": 0.87,
+                "net_usd": -1731.08
+              },
+              "XAUUSD": {
+                "trades": 623,
+                "wr": 0.3547,
+                "pf": 0.96,
+                "net_usd": -1006.05
+              }
+            },
+            "by_year": {
+              "2015": {
+                "trades": 218,
+                "pf": 0.84,
+                "net_usd": -1441.01
+              },
+              "2016": {
+                "trades": 261,
+                "pf": 0.87,
+                "net_usd": -1355.66
+              },
+              "2017": {
+                "trades": 170,
+                "pf": 0.88,
+                "net_usd": -849.87
+              },
+              "2018": {
+                "trades": 121,
+                "pf": 1.33,
+                "net_usd": 1462.2
+              },
+              "2019": {
+                "trades": 171,
+                "pf": 0.89,
+                "net_usd": -725.24
+              },
+              "2020": {
+                "trades": 130,
+                "pf": 0.66,
+                "net_usd": -1981.76
+              },
+              "2021": {
+                "trades": 239,
+                "pf": 0.76,
+                "net_usd": -2534.47
+              },
+              "2022": {
+                "trades": 147,
+                "pf": 1.07,
+                "net_usd": 411.04
+              },
+              "2023": {
+                "trades": 181,
+                "pf": 0.98,
+                "net_usd": -143.55
+              },
+              "2024": {
+                "trades": 209,
+                "pf": 1.01,
+                "net_usd": 70.4
+              },
+              "2025": {
+                "trades": 295,
+                "pf": 0.9,
+                "net_usd": -1222.45
+              },
+              "2026": {
+                "trades": 256,
+                "pf": 0.85,
+                "net_usd": -1644.98
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "top_features_lgbm_long": [
+    [
+      "jpy_strength_72h",
+      157
+    ],
+    [
+      "ret_z_336h",
+      146
+    ],
+    [
+      "risk_on_72h",
+      129
+    ],
+    [
+      "usd_strength_72h",
+      122
+    ],
+    [
+      "ret_z_168h",
+      105
+    ],
+    [
+      "risk_on_24h",
+      100
+    ],
+    [
+      "ema200_dist_atr",
+      95
+    ],
+    [
+      "fx_dispersion_24h",
+      87
+    ],
+    [
+      "spread_atr_ratio",
+      86
+    ],
+    [
+      "symbol_id",
+      80
+    ],
+    [
+      "ret_z_72h",
+      77
+    ],
+    [
+      "vol_of_vol_120",
+      77
+    ],
+    [
+      "rvol_ratio_24_120",
+      75
+    ],
+    [
+      "usd_strength_24h",
+      75
+    ],
+    [
+      "donchian_pos_120",
+      72
+    ]
+  ],
+  "onnx_export": {
+    "model_kind": "lgbm",
+    "best_threshold": 0.05,
+    "long": {
+      "exported": true,
+      "onnx_path": "D:\\Trading\\Protogen\\research\\artifacts\\lgbm_long.onnx",
+      "size_kb": 181.2,
+      "max_abs_parity_diff": 3.2276760542071514e-08,
+      "parity_ok": true
+    },
+    "short": {
+      "exported": true,
+      "onnx_path": "D:\\Trading\\Protogen\\research\\artifacts\\lgbm_short.onnx",
+      "size_kb": 175.2,
+      "max_abs_parity_diff": 4.126226710310377e-08,
+      "parity_ok": true
+    }
+  }
+}
