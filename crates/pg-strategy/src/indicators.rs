@@ -177,10 +177,41 @@ pub fn bollinger_bands(
         let sq = checked_mul(diff, diff, "bb_sq").ok()?;
         var_sum = checked_add(var_sum, sq, "bb_var_sum").ok()?;
     }
-    let variance = checked_div(var_sum, Decimal::from(period), "bb_var").ok()?;
-    let std = decimal_sqrt(variance)?;
-    let band = checked_mul(std, std_mult, "bb_band").ok()?;
-    Some((mean - band, mean, mean + band))
+    checked_div(var_sum, Decimal::from(period), "bb_var")
+        .ok()
+        .and_then(|variance| {
+            let std = decimal_sqrt(variance)?;
+            let band = checked_mul(std, std_mult, "bb_band").ok()?;
+            Some((mean - band, mean, mean + band))
+        })
+}
+
+/// Volume-Weighted Average Price (VWAP) using exact `Decimal` math and typical price `(H + L + C) / 3`.
+///
+/// Returns `None` when `bars` is empty, total volume is zero, or checked arithmetic overflows.
+#[must_use]
+pub fn vwap(bars: &[UtcBar]) -> Option<Decimal> {
+    if bars.is_empty() {
+        return None;
+    }
+    let mut pv_sum = Decimal::ZERO;
+    let mut vol_sum = Decimal::ZERO;
+    for bar in bars {
+        if bar.tick_volume == 0 {
+            continue;
+        }
+        let hl = checked_add(bar.high, bar.low, "vwap_hl").ok()?;
+        let hlc = checked_add(hl, bar.close, "vwap_hlc").ok()?;
+        let tp = checked_div(hlc, dec!(3), "vwap_tp").ok()?;
+        let vol = Decimal::from(bar.tick_volume);
+        let pv = checked_mul(tp, vol, "vwap_pv").ok()?;
+        pv_sum = checked_add(pv_sum, pv, "vwap_pv_sum").ok()?;
+        vol_sum = checked_add(vol_sum, vol, "vwap_vol_sum").ok()?;
+    }
+    if vol_sum <= Decimal::ZERO {
+        return None;
+    }
+    checked_div(pv_sum, vol_sum, "vwap_div").ok()
 }
 
 #[cfg(test)]
@@ -222,5 +253,53 @@ mod tests {
         assert_eq!(sma(&bars, 6), None);
         assert!(ema(&bars, 3).unwrap() > dec!(3.0));
         assert!(atr(&bars, 3).unwrap() > dec!(0.0));
+    }
+
+    #[test]
+    fn computes_exact_vwap_and_handles_empty_or_zero_volume() {
+        assert_eq!(vwap(&[]), None);
+
+        let t0 = Utc.with_ymd_and_hms(2026, 6, 15, 13, 30, 0).unwrap();
+        let zero_vol = vec![UtcBar::new(
+            "MES".to_owned(),
+            Timeframe::M5,
+            t0,
+            dec!(5500.00),
+            dec!(5502.00),
+            dec!(5498.00),
+            dec!(5500.00),
+            0,
+            1,
+        )];
+        assert_eq!(vwap(&zero_vol), None);
+
+        // Bar 1: TP = (12 + 6 + 9)/3 = 9, vol = 10 -> PV = 90
+        // Bar 2: TP = (18 + 12 + 15)/3 = 15, vol = 30 -> PV = 450
+        // VWAP = (90 + 450) / (10 + 30) = 540 / 40 = 13.5
+        let bars = vec![
+            UtcBar::new(
+                "MES".to_owned(),
+                Timeframe::M5,
+                t0,
+                dec!(8),
+                dec!(12),
+                dec!(6),
+                dec!(9),
+                10,
+                1,
+            ),
+            UtcBar::new(
+                "MES".to_owned(),
+                Timeframe::M5,
+                t0 + Duration::minutes(5),
+                dec!(14),
+                dec!(18),
+                dec!(12),
+                dec!(15),
+                30,
+                1,
+            ),
+        ];
+        assert_eq!(vwap(&bars), Some(dec!(13.5)));
     }
 }
