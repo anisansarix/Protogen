@@ -803,6 +803,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pg-nt8-bridge"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "pg-core",
+ "proptest",
+ "rust_decimal",
+ "rust_decimal_macros",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "pg-risk"
 version = "0.1.0"
 dependencies = [
