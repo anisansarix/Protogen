@@ -3,7 +3,10 @@
 
 use pg_core::{InstrumentConfig, PropFirmProfile};
 use pg_data::UtcBar;
-use pg_strategy::{AsianSweepStrategy, LondonPullbackStrategy, Strategy};
+use pg_strategy::{
+    AsianSweepStrategy, DonchianTrendStrategy, LondonOrbTrendStrategy, LondonPullbackStrategy,
+    MeanReversionBbStrategy, Strategy, SwingEmaPullbackStrategy,
+};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use serde::{Deserialize, Serialize};
@@ -64,6 +67,10 @@ pub fn build_builtin_strategy(strategy_id: &str) -> Option<Box<dyn Strategy>> {
     match strategy_id {
         "london_pullback" => Some(Box::new(LondonPullbackStrategy::default())),
         "asian_sweep" => Some(Box::new(AsianSweepStrategy::default())),
+        "donchian_trend" => Some(Box::new(DonchianTrendStrategy::default())),
+        "london_orb_trend" => Some(Box::new(LondonOrbTrendStrategy::default())),
+        "mean_reversion_bb" => Some(Box::new(MeanReversionBbStrategy::default())),
+        "swing_ema_pullback" => Some(Box::new(SwingEmaPullbackStrategy::default())),
         _ => None,
     }
 }
@@ -72,11 +79,27 @@ pub fn build_builtin_strategy(strategy_id: &str) -> Option<Box<dyn Strategy>> {
 pub const BUILTIN_STRATEGIES: &[(&str, &str)] = &[
     (
         "london_pullback",
-        "London Session Structure / Pullback Continuation (H1 bias + M15 entry)",
+        "London Session Structure / Pullback Continuation (H1 bias + M15 entry) [legacy baseline]",
     ),
     (
         "asian_sweep",
-        "Asian-Range Liquidity Sweep & Reclaim (M15 mean-reversion/reversal)",
+        "Asian-Range Liquidity Sweep & Reclaim (M15) [legacy baseline]",
+    ),
+    (
+        "donchian_trend",
+        "Donchian Channel Breakout + EMA200 & Kaufman ER (wide ATR SL, trend following)",
+    ),
+    (
+        "london_orb_trend",
+        "Selective London Asian-Box Breakout w/ H1 EMA50/200 Trend Filter (EOD flat)",
+    ),
+    (
+        "mean_reversion_bb",
+        "Low-ER Range Bollinger(2.2) + RSI Extreme Mean-Reversion (1 trade/day)",
+    ),
+    (
+        "swing_ema_pullback",
+        "Macro H1 EMA50/200 Pullback + RSI Dip Reclaim (wide SL, 12-bar cooldown)",
     ),
 ];
 

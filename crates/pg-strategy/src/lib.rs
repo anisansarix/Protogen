@@ -5,8 +5,14 @@ pub mod indicators;
 pub mod strategies;
 pub mod traits;
 
-pub use indicators::{atr, ema, sma};
-pub use strategies::{AsianSweepStrategy, LondonPullbackStrategy};
+pub use indicators::{
+    atr, bollinger_bands, decimal_sqrt, donchian_high_prior, donchian_low_prior, efficiency_ratio,
+    ema, rsi, sma,
+};
+pub use strategies::{
+    AsianSweepStrategy, DonchianTrendStrategy, LondonOrbTrendStrategy, LondonPullbackStrategy,
+    MeanReversionBbStrategy, SwingEmaPullbackStrategy,
+};
 pub use traits::{
     PositionSyncState, Strategy, StrategyContext, StrategyDecision, StrategyEntryIntent,
     StrategyExitReason,

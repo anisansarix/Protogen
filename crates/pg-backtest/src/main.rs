@@ -172,6 +172,7 @@ fn parse_flag_args(args: &[String]) -> ParsedCli {
     let mut strategy = String::from("asian_sweep");
     let mut tz = String::from("Europe/Athens");
     let mut data_dir = String::from("data/raw");
+    let mut tf_label = String::from("M15");
     let mut walk_forward = false;
     let mut mc_sims: Option<usize> = None;
     let mut research_no_halt = false;
@@ -199,6 +200,10 @@ fn parse_flag_args(args: &[String]) -> ParsedCli {
             }
             "--data-dir" if i + 1 < args.len() => {
                 data_dir = args[i + 1].clone();
+                i += 2;
+            }
+            "--tf" if i + 1 < args.len() => {
+                tf_label = args[i + 1].to_ascii_uppercase();
                 i += 2;
             }
             "--walk-forward" => {
@@ -234,12 +239,16 @@ fn parse_flag_args(args: &[String]) -> ParsedCli {
         std::process::exit(2);
     }
 
+    let primary_tf = match tf_label.as_str() {
+        "H1" => Timeframe::H1,
+        _ => Timeframe::M15,
+    };
     let datasets = symbols
         .iter()
         .map(|sym| {
-            let ltf = Path::new(&data_dir).join(format!("{sym}_M15.csv"));
+            let ltf = Path::new(&data_dir).join(format!("{sym}_{}.csv", primary_tf.as_str()));
             let htf = Path::new(&data_dir).join(format!("{sym}_H1.csv"));
-            load_symbol_dataset(sym, &ltf, &htf, &tz)
+            load_symbol_dataset_tf(sym, &ltf, &htf, &tz, primary_tf)
         })
         .collect();
 
@@ -272,6 +281,16 @@ fn load_symbol_dataset(
     htf_path: &Path,
     server_tz: &str,
 ) -> LoadedSymbolData {
+    load_symbol_dataset_tf(symbol, ltf_path, htf_path, server_tz, Timeframe::M15)
+}
+
+fn load_symbol_dataset_tf(
+    symbol: &str,
+    ltf_path: &Path,
+    htf_path: &Path,
+    server_tz: &str,
+    primary_tf: Timeframe,
+) -> LoadedSymbolData {
     let inst_path = format!("config/instruments/{symbol}.toml");
     let instrument = match InstrumentConfig::from_toml_file(Path::new(&inst_path)) {
         Ok(i) => i,
@@ -280,18 +299,22 @@ fn load_symbol_dataset(
             std::process::exit(1);
         }
     };
-    let ltf_bars = match load_bars_from_csv_file(ltf_path, symbol, Timeframe::M15, server_tz) {
+    let ltf_bars = match load_bars_from_csv_file(ltf_path, symbol, primary_tf, server_tz) {
         Ok(b) => b,
         Err(err) => {
             eprintln!("failed to load LTF bars '{}': {err}", ltf_path.display());
             std::process::exit(1);
         }
     };
-    let htf_bars = match load_bars_from_csv_file(htf_path, symbol, Timeframe::H1, server_tz) {
-        Ok(b) => b,
-        Err(err) => {
-            eprintln!("failed to load HTF bars '{}': {err}", htf_path.display());
-            std::process::exit(1);
+    let htf_bars = if primary_tf == Timeframe::H1 {
+        ltf_bars.clone()
+    } else {
+        match load_bars_from_csv_file(htf_path, symbol, Timeframe::H1, server_tz) {
+            Ok(b) => b,
+            Err(err) => {
+                eprintln!("failed to load HTF bars '{}': {err}", htf_path.display());
+                std::process::exit(1);
+            }
         }
     };
     LoadedSymbolData {

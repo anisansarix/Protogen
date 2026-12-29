@@ -61,6 +61,128 @@ pub fn atr(bars: &[UtcBar], period: usize) -> Option<Decimal> {
     checked_div(tr_sum, Decimal::from(period), "atr_div").ok()
 }
 
+/// Highest high across the `period` completed bars strictly BEFORE the last bar.
+#[must_use]
+pub fn donchian_high_prior(bars: &[UtcBar], period: usize) -> Option<Decimal> {
+    if period == 0 || bars.len() < period + 1 {
+        return None;
+    }
+    let end = bars.len() - 1;
+    let slice = &bars[end - period..end];
+    slice.iter().map(|b| b.high).max()
+}
+
+/// Lowest low across the `period` completed bars strictly BEFORE the last bar.
+#[must_use]
+pub fn donchian_low_prior(bars: &[UtcBar], period: usize) -> Option<Decimal> {
+    if period == 0 || bars.len() < period + 1 {
+        return None;
+    }
+    let end = bars.len() - 1;
+    let slice = &bars[end - period..end];
+    slice.iter().map(|b| b.low).min()
+}
+
+/// Relative Strength Index (RSI) in `[0, 100]` over the last `period` changes (exact `Decimal`).
+#[must_use]
+pub fn rsi(bars: &[UtcBar], period: usize) -> Option<Decimal> {
+    if period == 0 || bars.len() < period + 1 {
+        return None;
+    }
+    let start = bars.len() - period;
+    let mut gain_sum = Decimal::ZERO;
+    let mut loss_sum = Decimal::ZERO;
+    for i in start..bars.len() {
+        let delta = checked_sub(bars[i].close, bars[i - 1].close, "rsi_delta").ok()?;
+        if delta > Decimal::ZERO {
+            gain_sum = checked_add(gain_sum, delta, "rsi_gain").ok()?;
+        } else if delta < Decimal::ZERO {
+            loss_sum = checked_add(loss_sum, delta.abs(), "rsi_loss").ok()?;
+        }
+    }
+    if loss_sum <= Decimal::ZERO {
+        return Some(dec!(100));
+    }
+    if gain_sum <= Decimal::ZERO {
+        return Some(Decimal::ZERO);
+    }
+    let rs = checked_div(gain_sum, loss_sum, "rsi_rs").ok()?;
+    let denom = checked_add(Decimal::ONE, rs, "rsi_denom").ok()?;
+    let frac = checked_div(dec!(100), denom, "rsi_frac").ok()?;
+    checked_sub(dec!(100), frac, "rsi_val").ok()
+}
+
+/// Kaufman Efficiency Ratio in `[0, 1]`: `|close - close[n]| / sum(|delta close|)`.
+///
+/// Values near `1.0` indicate clean directional trending; values near `0.0` indicate choppy range.
+#[must_use]
+pub fn efficiency_ratio(bars: &[UtcBar], period: usize) -> Option<Decimal> {
+    if period == 0 || bars.len() < period + 1 {
+        return None;
+    }
+    let end = bars.len() - 1;
+    let start = end - period;
+    let net_move = checked_sub(bars[end].close, bars[start].close, "er_net")
+        .ok()?
+        .abs();
+    let mut volatility = Decimal::ZERO;
+    for i in (start + 1)..=end {
+        let step = checked_sub(bars[i].close, bars[i - 1].close, "er_step")
+            .ok()?
+            .abs();
+        volatility = checked_add(volatility, step, "er_vol").ok()?;
+    }
+    if volatility <= Decimal::ZERO {
+        return Some(Decimal::ZERO);
+    }
+    checked_div(net_move, volatility, "er_div").ok()
+}
+
+/// Exact `Decimal` square root via Newton-Raphson iterations (zero floating-point math).
+#[must_use]
+pub fn decimal_sqrt(value: Decimal) -> Option<Decimal> {
+    if value < Decimal::ZERO {
+        return None;
+    }
+    if value == Decimal::ZERO {
+        return Some(Decimal::ZERO);
+    }
+    let mut x = if value > Decimal::ONE {
+        value / dec!(2)
+    } else {
+        Decimal::ONE
+    };
+    for _ in 0..16 {
+        let next = (x + value / x) / dec!(2);
+        if (next - x).abs() <= dec!(0.00000001) {
+            return Some(next);
+        }
+        x = next;
+    }
+    Some(x)
+}
+
+/// Bollinger Bands `(lower, middle_sma, upper)` using exact `Decimal` math.
+#[must_use]
+pub fn bollinger_bands(
+    bars: &[UtcBar],
+    period: usize,
+    std_mult: Decimal,
+) -> Option<(Decimal, Decimal, Decimal)> {
+    let mean = sma(bars, period)?;
+    let slice = &bars[bars.len() - period..];
+    let mut var_sum = Decimal::ZERO;
+    for bar in slice {
+        let diff = checked_sub(bar.close, mean, "bb_diff").ok()?;
+        let sq = checked_mul(diff, diff, "bb_sq").ok()?;
+        var_sum = checked_add(var_sum, sq, "bb_var_sum").ok()?;
+    }
+    let variance = checked_div(var_sum, Decimal::from(period), "bb_var").ok()?;
+    let std = decimal_sqrt(variance)?;
+    let band = checked_mul(std, std_mult, "bb_band").ok()?;
+    Some((mean - band, mean, mean + band))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
