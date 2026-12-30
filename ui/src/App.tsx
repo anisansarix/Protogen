@@ -9,6 +9,7 @@ import {
   Terminal,
 } from 'lucide-react';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { BrokerBadge, PhaseBadge } from './components/StatusBadge';
 import {
   SAMPLE_ACCOUNTS,
   SAMPLE_ATTRIBUTION,
@@ -32,7 +33,7 @@ import {
   type ServerHealthSnapshot,
 } from './lib/api';
 import { connectServerEvents } from './lib/ws';
-import { formatUsd } from './lib/format';
+import { accountPhaseLabel, formatUsd } from './lib/format';
 import type { ComplianceStatus, SignalTicketItem, ViewId } from './types/domain';
 import { AccountsPayoutView } from './views/AccountsPayoutView';
 import { AttributionView } from './views/AttributionView';
@@ -72,60 +73,126 @@ export function App() {
 
   const activeAccount =
     accounts.find((acc) => acc.id === selectedAccountId) ?? accounts[0] ?? SAMPLE_ACCOUNTS[0];
+  const isPreview = serverHealth === null;
+  const bridgeConnected = serverHealth?.bridgeStatus === 'connected';
 
-  const refreshLiveState = useCallback(async (signal?: AbortSignal) => {
-    const health = await fetchServerHealth(signal);
-    if (signal?.aborted) {
-      return;
-    }
-    setServerHealth(health);
-    if (!health) {
-      return;
-    }
-    const [comp, audit, runs] = await Promise.all([
-      fetchLiveCompliance('fp_zero_25k_demo', signal),
-      fetchAuditLog(40, signal),
-      fetchQuantRuns(signal),
-    ]);
-    if (signal?.aborted) {
-      return;
-    }
-    if (audit) {
-      setAuditEvents(audit);
-    }
-    if (runs) {
-      setLiveRuns(runs);
-    }
-    if (comp) {
-      setKillSwitchActive(comp.kill_switch_active);
-      setAccounts((prev) =>
-        prev.map((acc) =>
-          acc.id === prev[0]?.id
-            ? {
-                ...acc,
-                id: comp.account_id,
-                name: comp.account_name,
-                sodEquity: comp.sod_equity,
-                equity: comp.current_equity,
-                highWaterMark: comp.high_water_mark,
-                trailingFloor: comp.trailing_floor_usd,
-                trailingLocked: comp.trailing_locked,
-                dailyLossUsedUsd: comp.daily_loss_used_usd,
-                overallDdUsedPct: comp.overall_dd_used_pct,
-                bestDaySharePct: comp.best_day_share_pct,
-                dailyProfitLocked: comp.daily_profit_locked,
-                qualifyingDays: comp.qualifying_days,
-                requiredQualifyingDays: comp.required_qualifying_days,
-                minDayProfitUsd: comp.min_day_profit_usd,
-                riskMultiplier: comp.risk_multiplier,
-                status: comp.status as ComplianceStatus,
-              }
-            : acc,
-        ),
-      );
-      setSelectedAccountId(comp.account_id);
-    }
-  }, []);
+  const refreshLiveState = useCallback(
+    async (signal?: AbortSignal) => {
+      const health = await fetchServerHealth(signal);
+      if (signal?.aborted) {
+        return;
+      }
+      setServerHealth(health);
+      if (!health) {
+        return;
+      }
+      const [comp, audit, runs] = await Promise.all([
+        fetchLiveCompliance(selectedAccountId, signal),
+        fetchAuditLog(40, signal),
+        fetchQuantRuns(signal),
+      ]);
+      if (signal?.aborted) {
+        return;
+      }
+      if (audit) {
+        setAuditEvents(audit);
+      }
+      if (runs) {
+        setLiveRuns(runs);
+      }
+      if (comp) {
+        setKillSwitchActive(comp.kill_switch_active);
+        setAccounts((prev) =>
+          prev.map((acc) =>
+            acc.id === comp.account_id
+              ? {
+                  ...acc,
+                  name: comp.account_name,
+                  resetTimezone: comp.reset_timezone,
+                  sodEquity: comp.sod_equity,
+                  equity: comp.current_equity,
+                  highWaterMark: comp.high_water_mark,
+                  trailingFloor: comp.trailing_floor_usd,
+                  trailingLocked: comp.trailing_locked,
+                  dailyLossUsedUsd: comp.daily_loss_used_usd,
+                  overallDdUsedPct: comp.overall_dd_used_pct,
+                  bestDaySharePct: comp.best_day_share_pct,
+                  dailyProfitLocked: comp.daily_profit_locked,
+                  qualifyingDays: comp.qualifying_days,
+                  requiredQualifyingDays: comp.required_qualifying_days,
+                  minDayProfitUsd: comp.min_day_profit_usd,
+                  riskMultiplier: comp.risk_multiplier,
+                  status: comp.status as ComplianceStatus,
+                  // Optional Wave 5A Lucid Futures fields
+                  ...(comp.drawdown_mode !== undefined ? { drawdownMode: comp.drawdown_mode } : {}),
+                  ...(comp.daily_loss_kind !== undefined
+                    ? { dailyLossKind: comp.daily_loss_kind }
+                    : {}),
+                  ...(comp.active_daily_loss_limit_usd !== undefined
+                    ? { activeDailyLossLimitUsd: comp.active_daily_loss_limit_usd }
+                    : {}),
+                  ...(comp.soft_dll_tripped !== undefined
+                    ? { softDllTripped: comp.soft_dll_tripped }
+                    : {}),
+                  ...(comp.eod_balance_hwm !== undefined
+                    ? { eodBalanceHwm: comp.eod_balance_hwm }
+                    : {}),
+                  ...(comp.mll_locked_at_usd !== undefined
+                    ? { mllLockedAtUsd: comp.mll_locked_at_usd }
+                    : {}),
+                  ...(comp.scaling_cap_micros !== undefined
+                    ? { scalingCapMicros: comp.scaling_cap_micros }
+                    : {}),
+                  ...(comp.micro_equivalent_used !== undefined
+                    ? { microEquivalentUsed: comp.micro_equivalent_used }
+                    : {}),
+                  ...(comp.in_entry_halt_window !== undefined
+                    ? { inEntryHaltWindow: comp.in_entry_halt_window }
+                    : {}),
+                  ...(comp.in_force_flat_window !== undefined
+                    ? { inForceFlatWindow: comp.in_force_flat_window }
+                    : {}),
+                  ...(comp.seconds_until_flat_cutoff !== undefined
+                    ? { secondsUntilFlatCutoff: comp.seconds_until_flat_cutoff }
+                    : {}),
+                  ...(comp.consistency_enabled !== undefined
+                    ? { consistencyEnabled: comp.consistency_enabled }
+                    : {}),
+                  ...(comp.lifetime_best_day_share_pct !== undefined
+                    ? { lifetimeBestDaySharePct: comp.lifetime_best_day_share_pct }
+                    : {}),
+                  ...(comp.payout_buffer_met !== undefined
+                    ? { payoutBufferMet: comp.payout_buffer_met }
+                    : {}),
+                  ...(comp.withdrawable_payout_usd !== undefined
+                    ? { withdrawablePayoutUsd: comp.withdrawable_payout_usd }
+                    : {}),
+                  ...(comp.payout_count !== undefined ? { payoutCount: comp.payout_count } : {}),
+                  ...(comp.eval_passed !== undefined ? { evalPassed: comp.eval_passed } : {}),
+                  ...(comp.microscalp_profit_share_pct !== undefined
+                    ? { microscalpProfitSharePct: comp.microscalp_profit_share_pct }
+                    : {}),
+                  ...(comp.microscalp_halt_latched !== undefined
+                    ? { microscalpHaltLatched: comp.microscalp_halt_latched }
+                    : {}),
+                  ...(comp.days_until_inactivity_deletion !== undefined
+                    ? { daysUntilInactivityDeletion: comp.days_until_inactivity_deletion }
+                    : {}),
+                  ...(comp.broker_kind !== undefined ? { brokerKind: comp.broker_kind } : {}),
+                  ...(comp.correlation_group !== undefined
+                    ? { correlationGroup: comp.correlation_group }
+                    : {}),
+                  ...(comp.anti_hedging_blocked_groups !== undefined
+                    ? { antiHedgingBlockedGroups: comp.anti_hedging_blocked_groups }
+                    : {}),
+                }
+              : acc,
+          ),
+        );
+      }
+    },
+    [selectedAccountId],
+  );
 
   useEffect(() => {
     const match = NAV_ITEMS.find((item) => item.id === view);
@@ -226,7 +293,7 @@ export function App() {
       prev.map((item) => (item.id === target.id ? { ...item, status: 'approved_manual' } : item)),
     );
     setStatusNotice(
-      `Logged manual ${target.direction} ${target.symbol} (${target.finalLotSize} lots, ${formatUsd(target.actualRiskUsd)} risk).`,
+      `Logged manual ${target.direction} ${target.symbol} (${target.finalLotSize} ${target.assetClass === 'futures' ? 'ct' : 'lots'}, ${formatUsd(target.actualRiskUsd)} risk).`,
     );
   }
 
@@ -256,13 +323,13 @@ export function App() {
             <div className="text-xs text-[var(--ink-secondary)]">Prop-firm operating center</div>
           </div>
           <span
-            className={`mt-0 rounded border px-2 py-0.5 text-[11px] font-medium lg:mt-2 lg:inline-block ${
+            className={`mt-0 rounded border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide lg:mt-2 lg:inline-block ${
               serverHealth
                 ? 'border-[var(--safe-border)] bg-[var(--safe-bg)] text-[var(--safe-fg)]'
                 : 'border-[var(--caution-border)] bg-[var(--caution-bg)] text-[var(--caution-fg)]'
             }`}
           >
-            {serverHealth ? 'Live SQLite API' : 'Sample preview'}
+            {serverHealth ? 'Live SQLite API' : 'SAMPLE PREVIEW'}
           </span>
         </div>
 
@@ -304,7 +371,7 @@ export function App() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hair)] bg-[var(--bg-surface)] px-5 py-3">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <label htmlFor="account-select" className="text-xs font-medium text-[var(--ink-secondary)]">
               Account
             </label>
@@ -316,15 +383,21 @@ export function App() {
             >
               {accounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
-                  {acc.name}
+                  {acc.name} — {acc.firm} ({accountPhaseLabel(acc.programType)})
                 </option>
               ))}
             </select>
-            <span className="hidden text-xs text-[var(--ink-secondary)] sm:inline">
-              {serverHealth
-                ? `News: ${serverHealth.newsStatus} | Bridge: ${serverHealth.bridgeStatus}`
-                : 'Offline sample state (not connected to live MT5)'}
-            </span>
+            <PhaseBadge programType={activeAccount.programType} />
+            <BrokerBadge
+              brokerKind={activeAccount.brokerKind}
+              bridgeConnected={bridgeConnected}
+              isPreview={isPreview}
+            />
+            {isPreview && (
+              <span className="hidden rounded border border-[var(--caution-border)] bg-[var(--caution-bg)] px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--caution-fg)] sm:inline">
+                SAMPLE PREVIEW
+              </span>
+            )}
           </div>
 
           <button
@@ -359,6 +432,8 @@ export function App() {
               account={activeAccount}
               news={SAMPLE_NEWS}
               tickets={tickets}
+              bridgeConnected={bridgeConnected}
+              isPreview={isPreview}
               onNavigateSignals={() => setView('signals')}
             />
           )}
@@ -373,6 +448,8 @@ export function App() {
             <AccountsPayoutView
               accounts={accounts}
               selectedAccountId={activeAccount.id}
+              bridgeConnected={bridgeConnected}
+              isPreview={isPreview}
               onSelectAccount={(id) => setSelectedAccountId(id)}
             />
           )}
@@ -387,6 +464,7 @@ export function App() {
           )}
           {view === 'ops' && (
             <OpsBridgeView
+              account={activeAccount}
               meta={SAMPLE_OPS_META}
               serverHealth={serverHealth}
               auditEvents={auditEvents}
@@ -419,7 +497,7 @@ export function App() {
         }
         description={
           pendingManualTicket
-            ? `Confirm ${pendingManualTicket.finalLotSize} lots with exact floored risk ${formatUsd(pendingManualTicket.actualRiskUsd)}. This records a manual journal entry only and never sends a broker order.`
+            ? `Confirm ${pendingManualTicket.finalLotSize} ${pendingManualTicket.assetClass === 'futures' ? 'contract(s)' : 'lots'} with exact floored risk ${formatUsd(pendingManualTicket.actualRiskUsd)}. This records a manual journal entry only and never sends a broker order.`
             : ''
         }
         confirmLabel="Confirm log"

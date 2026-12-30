@@ -17,6 +17,7 @@ export function QuantLabView({
   onRunEvaluation,
 }: QuantLabViewProps) {
   const [strategyId, setStrategyId] = useState('asian_sweep');
+  const [firmProfileId, setFirmProfileId] = useState('fundingpips_zero_25k');
   const [symbolsInput, setSymbolsInput] = useState('EURUSD,GBPUSD');
   const [walkForward, setWalkForward] = useState(true);
   const [mcSims, setMcSims] = useState('500');
@@ -31,7 +32,7 @@ export function QuantLabView({
       .map((s) => s.trim().toUpperCase())
       .filter((s) => s.length > 0);
     if (symbols.length === 0) {
-      setRunMessage('Enter at least one symbol (e.g., EURUSD,GBPUSD).');
+      setRunMessage('Enter at least one symbol (e.g., EURUSD,GBPUSD or MES,MNQ).');
       return;
     }
     const parsedMc = Number.parseInt(mcSims, 10);
@@ -40,7 +41,8 @@ export function QuantLabView({
     const result = await onRunEvaluation({
       strategy_id: strategyId,
       symbols,
-      server_tz: 'Europe/Athens',
+      firm_profile_id: firmProfileId,
+      server_tz: firmProfileId.startsWith('lucid') ? 'America/New_York' : 'Europe/Athens',
       walk_forward: walkForward,
       mc_sims: Number.isFinite(parsedMc) && parsedMc > 0 ? parsedMc : null,
       research_no_halt: researchNoHalt,
@@ -60,8 +62,9 @@ export function QuantLabView({
           Quant Lab
         </h1>
         <p className="mt-1 text-sm text-[var(--ink-secondary)]">
-          Strict walk-forward promotion gates: at least 150 OOS trades, IS PF &gt; 1.0, OOS PF ≥
-          1.25, 1.5x cost-stress PF &gt; 1.05, and max trailing DD ≤ 3.0%.
+          Strict walk-forward promotion gates: &ge;150 OOS trades, IS PF &gt; 1.0, OOS PF &ge; 1.25,
+          1.5x cost-stress PF &gt; 1.05, FX max DD &le; 3.0% (3x Wed swap required) / Lucid Futures
+          max DD &le; 2.40% (zero swap, 0% microscalp breach).
         </p>
       </div>
 
@@ -69,7 +72,21 @@ export function QuantLabView({
         <h2 className="text-base font-semibold text-[var(--ink-primary)]">
           Run Rust Strategy Evaluation
         </h2>
-        <form onSubmit={(e) => void handleRun(e)} className="mt-3 grid gap-3 md:grid-cols-4">
+        <form onSubmit={(e) => void handleRun(e)} className="mt-3 grid gap-3 md:grid-cols-5">
+          <label className="text-xs font-medium text-[var(--ink-secondary)]">
+            Firm Profile
+            <select
+              value={firmProfileId}
+              onChange={(e) => setFirmProfileId(e.target.value)}
+              className="mt-1 block w-full rounded-md border border-[var(--border-hair)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-sm text-[var(--ink-primary)]"
+            >
+              <option value="fundingpips_zero_25k">fundingpips_zero_25k</option>
+              <option value="lucid_flex_50k_eval">lucid_flex_50k_eval</option>
+              <option value="lucid_flex_50k_funded">lucid_flex_50k_funded</option>
+              <option value="lucid_pro_50k_eval">lucid_pro_50k_eval</option>
+              <option value="lucid_pro_50k_funded">lucid_pro_50k_funded</option>
+            </select>
+          </label>
           <label className="text-xs font-medium text-[var(--ink-secondary)]">
             Strategy
             <select
@@ -77,8 +94,11 @@ export function QuantLabView({
               onChange={(e) => setStrategyId(e.target.value)}
               className="mt-1 block w-full rounded-md border border-[var(--border-hair)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-sm text-[var(--ink-primary)]"
             >
-              <option value="asian_sweep">asian_sweep</option>
-              <option value="london_pullback">london_pullback</option>
+              <option value="asian_sweep">asian_sweep (FX)</option>
+              <option value="london_pullback">london_pullback (FX)</option>
+              <option value="ny_orb_trend">ny_orb_trend (Futures)</option>
+              <option value="vwap_prevday_fade">vwap_prevday_fade (Futures)</option>
+              <option value="gold_ny_pullback">gold_ny_pullback (MGC)</option>
             </select>
           </label>
           <label className="text-xs font-medium text-[var(--ink-secondary)]">
@@ -111,7 +131,7 @@ export function QuantLabView({
               {running ? 'Running…' : liveOnline ? 'Run evaluation' : 'pg-server offline'}
             </button>
           </div>
-          <div className="flex flex-wrap items-center gap-4 md:col-span-4">
+          <div className="flex flex-wrap items-center gap-4 md:col-span-5">
             <label className="inline-flex items-center gap-2 text-xs text-[var(--ink-secondary)]">
               <input
                 type="checkbox"
@@ -203,7 +223,7 @@ export function QuantLabView({
               <thead>
                 <tr>
                   <th scope="col">Strategy</th>
-                  <th scope="col">Pairs</th>
+                  <th scope="col">Instruments</th>
                   <th scope="col">OOS trades</th>
                   <th scope="col">IS PF</th>
                   <th scope="col">OOS PF</th>
@@ -217,7 +237,7 @@ export function QuantLabView({
                 {strategies.map((st) => (
                   <tr key={st.id}>
                     <th scope="row">{st.name}</th>
-                    <td data-label="Pairs">{st.pairs}</td>
+                    <td data-label="Instruments">{st.pairs}</td>
                     <td data-label="OOS trades" className="font-num">
                       {st.oosTrades}
                     </td>

@@ -1,11 +1,25 @@
-import type { ComplianceStatus } from '../types/domain';
+import type {
+  AccountSummary,
+  BrokerKind,
+  ComplianceStatus,
+  CorrelationGroup,
+  ProgramType,
+} from '../types/domain';
 
-const METALS = new Set(['XAUUSD', 'XAGUSD']);
+const METALS_FX = new Set(['XAUUSD', 'XAGUSD']);
+const FUTURES_TWO_DP_PREFIXES = ['MES', 'MNQ', 'ES', 'NQ'];
+const FUTURES_ONE_DP_PREFIXES = ['MGC', 'GC'];
 
 /** Exact instrument decimal places per ProtoGen Operating Center rules. */
 export function instrumentDecimals(symbol: string): number {
   const upper = symbol.toUpperCase();
-  if (METALS.has(upper)) {
+  if (METALS_FX.has(upper)) {
+    return 2;
+  }
+  if (FUTURES_ONE_DP_PREFIXES.some((prefix) => upper === prefix || upper.startsWith(prefix))) {
+    return 1;
+  }
+  if (FUTURES_TWO_DP_PREFIXES.some((prefix) => upper === prefix || upper.startsWith(prefix))) {
     return 2;
   }
   if (upper.includes('JPY')) {
@@ -49,6 +63,10 @@ export function formatLots(raw: string): string {
   return formatDecimalExact(raw, 2);
 }
 
+export function formatContracts(raw: string): string {
+  return formatDecimalExact(raw, 0);
+}
+
 export function formatUsd(raw: string, showSign = false): string {
   const fixed = formatDecimalExact(raw, 2);
   const negative = fixed.startsWith('-');
@@ -76,6 +94,73 @@ export function formatPctFromFraction(raw: string, decimals = 2, showSign = fals
     return `+${formatted}%`;
   }
   return `${formatted}%`;
+}
+
+export function formatCountdownSeconds(totalSeconds: number | null | undefined): string {
+  if (totalSeconds === null || totalSeconds === undefined || !Number.isFinite(totalSeconds)) {
+    return '--:--:--';
+  }
+  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(clamped / 3600);
+  const mins = Math.floor((clamped % 3600) / 60);
+  const secs = clamped % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+}
+
+export function isFuturesAccount(account: Pick<AccountSummary, 'programType'>): boolean {
+  return account.programType === 'futures_eval' || account.programType === 'futures_funded';
+}
+
+export function accountPhaseLabel(programType: ProgramType): string {
+  switch (programType) {
+    case 'futures_eval':
+      return 'Eval';
+    case 'futures_funded':
+      return 'Funded';
+    case 'instant':
+      return 'Instant';
+    case 'one_step':
+      return '1-Step';
+    case 'two_step':
+      return '2-Step';
+  }
+}
+
+export function resolveBrokerBadge(
+  brokerKind: BrokerKind | undefined,
+  bridgeConnected: boolean,
+  isPreview: boolean,
+): { label: string; tone: 'safe' | 'caution' | 'locked' | 'halt' } {
+  if (!isPreview && !bridgeConnected) {
+    return { label: 'DISCONNECTED', tone: 'halt' };
+  }
+  if (brokerKind === 'nt8') {
+    return { label: 'NT8 SIM', tone: isPreview ? 'caution' : 'safe' };
+  }
+  if (brokerKind === 'sim') {
+    return { label: 'SIM REPLAY', tone: 'locked' };
+  }
+  return { label: 'MT5 DEMO', tone: isPreview ? 'caution' : 'safe' };
+}
+
+export function correlationGroupLabel(group: CorrelationGroup): string {
+  switch (group) {
+    case 'us_equity_index':
+      return 'US Equity Index';
+    case 'metals':
+      return 'Metals';
+    case 'energy':
+      return 'Energy';
+    case 'rates':
+      return 'Rates';
+    case 'fx_g10':
+      return 'FX G10';
+    case 'crypto':
+      return 'Crypto';
+    case 'other':
+      return 'Other';
+  }
 }
 
 export function statusLabel(status: ComplianceStatus): string {

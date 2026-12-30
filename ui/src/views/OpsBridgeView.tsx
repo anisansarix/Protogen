@@ -1,8 +1,11 @@
 import { useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
+import { BrokerBadge } from '../components/StatusBadge';
 import type { LiveAuditEventDto, ServerHealthSnapshot } from '../lib/api';
-import type { DailyBriefMeta } from '../types/domain';
+import type { AccountSummary, DailyBriefMeta } from '../types/domain';
 
 interface OpsBridgeViewProps {
+  account: AccountSummary;
   meta: DailyBriefMeta;
   serverHealth: ServerHealthSnapshot | null;
   auditEvents: LiveAuditEventDto[];
@@ -13,6 +16,7 @@ interface OpsBridgeViewProps {
 }
 
 export function OpsBridgeView({
+  account,
   meta,
   serverHealth,
   auditEvents,
@@ -22,6 +26,9 @@ export function OpsBridgeView({
   onExportBrief,
 }: OpsBridgeViewProps) {
   const [exportedNote, setExportedNote] = useState<string | null>(null);
+  const bridgeConnected = serverHealth?.bridgeStatus === 'connected';
+  const isPreview = serverHealth === null;
+  const newsAllowed = account.newsBlackoutEnabled === false;
 
   function handleExport() {
     onExportBrief();
@@ -39,53 +46,78 @@ export function OpsBridgeView({
           Ops, Bridge &amp; AI Briefs
         </h1>
         <p className="mt-1 text-sm text-[var(--ink-secondary)]">
-          MT5 TCP loopback bridge health, read-only Antigravity MCP snapshots, and fail-closed
-          storage checks.
+          Multi-broker loopback bridge status (NinjaTrader 8 SIM, Sim Replay, MT5 Demo), read-only
+          Antigravity MCP snapshots, and fail-closed SQLite WAL persistence.
         </p>
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
         <div className="rounded-lg border border-[var(--border-hair)] bg-[var(--bg-surface)] p-4">
-          <div className="text-xs font-medium text-[var(--ink-secondary)]">MT5 Bridge EA</div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--ink-secondary)]">Active Bridge</span>
+            <BrokerBadge
+              brokerKind={account.brokerKind}
+              bridgeConnected={bridgeConnected}
+              isPreview={isPreview}
+            />
+          </div>
           <div
-            className={`mt-1 text-lg font-semibold ${
-              serverHealth?.bridgeStatus === 'connected'
+            className={`mt-2 text-lg font-semibold ${
+              bridgeConnected
                 ? 'text-[var(--safe-fg)]'
-                : 'text-[var(--caution-fg)]'
+                : isPreview
+                  ? 'text-[var(--caution-fg)]'
+                  : 'text-[var(--halt-fg)]'
             }`}
           >
-            {serverHealth
-              ? serverHealth.bridgeStatus === 'connected'
-                ? 'Online (Demo)'
-                : 'Disconnected'
-              : 'Offline preview'}
+            {isPreview
+              ? account.brokerKind === 'nt8'
+                ? 'NT8 SIM (Preview)'
+                : account.brokerKind === 'sim'
+                  ? 'SIM REPLAY (Preview)'
+                  : 'MT5 DEMO (Preview)'
+              : bridgeConnected
+                ? account.brokerKind === 'nt8'
+                  ? 'NT8 SIM Online'
+                  : account.brokerKind === 'sim'
+                    ? 'SIM REPLAY Active'
+                    : 'MT5 DEMO Online'
+                : 'DISCONNECTED'}
           </div>
           <div className="mt-1 font-num text-xs text-[var(--ink-secondary)]">
-            127.0.0.1:19090 newline JSON
+            {account.brokerKind === 'nt8'
+              ? '127.0.0.1 NT8 newline-JSON · require_sim=true'
+              : account.brokerKind === 'sim'
+                ? 'In-process deterministic ExecutionPort replay'
+                : '127.0.0.1:19090 MT5 newline-JSON (zero DLLs)'}
           </div>
         </div>
 
         <div className="rounded-lg border border-[var(--border-hair)] bg-[var(--bg-surface)] p-4">
           <div className="text-xs font-medium text-[var(--ink-secondary)]">News calendar</div>
           <div
-            className={`mt-1 text-lg font-semibold ${
-              serverHealth?.newsStatus === 'fresh'
+            className={`mt-2 text-lg font-semibold ${
+              newsAllowed || serverHealth?.newsStatus === 'fresh'
                 ? 'text-[var(--safe-fg)]'
                 : 'text-[var(--caution-fg)]'
             }`}
           >
-            {serverHealth
-              ? serverHealth.newsStatus === 'fresh'
-                ? 'Fresh'
-                : serverHealth.newsStatus === 'stale'
-                  ? 'Stale (fail-closed)'
-                  : 'Unavailable (fail-closed)'
-              : 'Preview'}
+            {newsAllowed
+              ? 'Allowed (Lucid policy)'
+              : serverHealth
+                ? serverHealth.newsStatus === 'fresh'
+                  ? 'Fresh'
+                  : serverHealth.newsStatus === 'stale'
+                    ? 'Stale (fail-closed)'
+                    : 'Unavailable (fail-closed)'
+                : 'Preview'}
           </div>
           <div className="mt-1 text-xs text-[var(--ink-secondary)]">
-            Currency-aware ±10 min window
+            {newsAllowed
+              ? 'News trading enabled on LucidFlex / LucidPro — no entry block.'
+              : 'FundingPips FX: currency-aware ±10 min blackout window.'}
           </div>
-          {serverHealth && serverHealth.newsStatus !== 'fresh' && (
+          {!newsAllowed && serverHealth && serverHealth.newsStatus !== 'fresh' && (
             <button
               type="button"
               onClick={onConfirmNewsClear}
@@ -98,14 +130,52 @@ export function OpsBridgeView({
 
         <div className="rounded-lg border border-[var(--border-hair)] bg-[var(--bg-surface)] p-4">
           <div className="text-xs font-medium text-[var(--ink-secondary)]">State store</div>
-          <div className="mt-1 text-lg font-semibold text-[var(--safe-fg)]">
+          <div className="mt-2 text-lg font-semibold text-[var(--safe-fg)]">
             {serverHealth ? serverHealth.dbMode : 'SQLite WAL (offline)'}
           </div>
           <div className="mt-1 text-xs text-[var(--ink-secondary)]">
-            Atomic SOD equity, HWM &amp; kill switch
+            Atomic EOD HWM, MLL lock, soft DLL &amp; shared open positions
           </div>
         </div>
       </div>
+
+      {/* Bridge Lanes Summary */}
+      <section className="rounded-lg border border-[var(--border-hair)] bg-[var(--bg-surface)] p-4">
+        <h2 className="text-sm font-semibold text-[var(--ink-primary)]">
+          Supported Execution Adapters (`ExecutionPort`)
+        </h2>
+        <div className="mt-3 grid gap-2.5 text-xs md:grid-cols-3">
+          <div className="flex items-center justify-between rounded-md border border-[var(--border-hair)] bg-[#fafbfc] p-3">
+            <div>
+              <div className="font-semibold text-[var(--ink-primary)]">NinjaTrader 8 Bridge</div>
+              <div className="text-[var(--ink-secondary)]">Zero-DLL C# AddOn · OCO SL required</div>
+            </div>
+            <BrokerBadge
+              brokerKind="nt8"
+              bridgeConnected={bridgeConnected && account.brokerKind === 'nt8'}
+              isPreview={isPreview}
+            />
+          </div>
+          <div className="flex items-center justify-between rounded-md border border-[var(--border-hair)] bg-[#fafbfc] p-3">
+            <div>
+              <div className="font-semibold text-[var(--ink-primary)]">Sim Replay Port</div>
+              <div className="text-[var(--ink-secondary)]">Tick/bar replay · 16:40 ET auto-flat</div>
+            </div>
+            <BrokerBadge brokerKind="sim" bridgeConnected isPreview />
+          </div>
+          <div className="flex items-center justify-between rounded-md border border-[var(--border-hair)] bg-[#fafbfc] p-3">
+            <div>
+              <div className="font-semibold text-[var(--ink-primary)]">MT5 Bridge EA</div>
+              <div className="text-[var(--ink-secondary)]">127.0.0.1:19090 · FundingPips FX</div>
+            </div>
+            <BrokerBadge
+              brokerKind="mt5"
+              bridgeConnected={bridgeConnected && account.brokerKind !== 'nt8'}
+              isPreview={isPreview}
+            />
+          </div>
+        </div>
+      </section>
 
       {killSwitchActive && (
         <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--halt-border)] bg-[var(--halt-bg)] p-4">
@@ -133,8 +203,12 @@ export function OpsBridgeView({
             <h2 className="text-base font-semibold text-[var(--ink-primary)]">
               Antigravity MCP &amp; Snapshot Briefs
             </h2>
-            <p className="mt-0.5 text-sm text-[var(--ink-secondary)]">
-              Read-only diagnostic files consumed by `pg-mcp` (zero live order tools exposed).
+            <p className="mt-0.5 flex items-center gap-1.5 text-sm text-[var(--ink-secondary)]">
+              <ShieldCheck className="h-4 w-4 text-[var(--safe-fg)]" aria-hidden="true" />
+              <span>
+                Strictly read-only: <code className="font-num text-xs">pg-mcp</code> exposes zero
+                order-execution, modification, closing, or limit-editing tools.
+              </span>
             </p>
           </div>
           <button

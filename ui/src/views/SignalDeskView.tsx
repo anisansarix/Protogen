@@ -1,4 +1,11 @@
-import { formatLots, formatPctFromFraction, formatPrice, formatUsd } from '../lib/format';
+import {
+  correlationGroupLabel,
+  formatContracts,
+  formatLots,
+  formatPctFromFraction,
+  formatPrice,
+  formatUsd,
+} from '../lib/format';
 import type { SignalTicketItem } from '../types/domain';
 
 interface SignalDeskViewProps {
@@ -15,8 +22,8 @@ export function SignalDeskView({ tickets, onApproveManual, onSkip }: SignalDeskV
           Signal &amp; Execution Desk
         </h1>
         <p className="mt-1 text-sm text-[var(--ink-secondary)]">
-          Actual dollar risk is always derived from the floored lot size and loss per lot ($0.00
-          when skipped or blocked).
+          Actual dollar risk is always derived from the floored size (contracts or lots) and
+          fee-inclusive loss per unit ($0.00 when skipped or blocked).
         </p>
       </div>
 
@@ -29,7 +36,7 @@ export function SignalDeskView({ tickets, onApproveManual, onSkip }: SignalDeskV
         >
           <table className="pg-table">
             <caption id="tickets-caption" className="visually-hidden">
-              Actionable multi-pair signal tickets with exact floored risk
+              Actionable multi-instrument signal tickets with exact floored risk
             </caption>
             <thead>
               <tr>
@@ -38,19 +45,19 @@ export function SignalDeskView({ tickets, onApproveManual, onSkip }: SignalDeskV
                 <th scope="col">Entry</th>
                 <th scope="col">Stop-Loss</th>
                 <th scope="col">Take-Profit</th>
-                <th scope="col">Lots</th>
+                <th scope="col">Size</th>
                 <th scope="col">Actual risk</th>
-                <th scope="col">USD delta</th>
+                <th scope="col">Group / USD</th>
                 <th scope="col">News</th>
                 <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
               {tickets.map((ticket) => {
+                const isFutures = ticket.assetClass === 'futures';
+                const zeroSize = Number(ticket.finalLotSize) <= 0;
                 const blocked =
-                  ticket.newsStatus === 'blocked' ||
-                  ticket.finalLotSize === '0.00' ||
-                  ticket.status !== 'pending';
+                  ticket.newsStatus === 'blocked' || zeroSize || ticket.status !== 'pending';
                 return (
                   <tr key={ticket.id}>
                     <th scope="row">
@@ -79,14 +86,23 @@ export function SignalDeskView({ tickets, onApproveManual, onSkip }: SignalDeskV
                     <td data-label="Take-Profit" className="font-num">
                       {formatPrice(ticket.symbol, ticket.takeProfit)}
                     </td>
-                    <td data-label="Lots" className="font-num font-semibold">
-                      {formatLots(ticket.finalLotSize)}
+                    <td data-label="Size" className="font-num font-semibold">
+                      {isFutures
+                        ? `${formatContracts(ticket.finalLotSize)} ct`
+                        : formatLots(ticket.finalLotSize)}
                     </td>
                     <td data-label="Actual risk" className="font-num font-semibold">
-                      {formatUsd(ticket.actualRiskUsd)}
+                      <div>{formatUsd(ticket.actualRiskUsd)}</div>
+                      {ticket.estimatedRtFeesUsd && Number(ticket.estimatedRtFeesUsd) > 0 && (
+                        <div className="text-[11px] font-normal text-[var(--ink-secondary)]">
+                          incl. {formatUsd(ticket.estimatedRtFeesUsd)} fees
+                        </div>
+                      )}
                     </td>
-                    <td data-label="USD delta" className="font-num">
-                      {formatPctFromFraction(ticket.usdExposureDeltaPct, 2, true)}
+                    <td data-label="Group / USD" className="font-num text-xs">
+                      {ticket.correlationGroup
+                        ? correlationGroupLabel(ticket.correlationGroup)
+                        : formatPctFromFraction(ticket.usdExposureDeltaPct, 2, true)}
                     </td>
                     <td data-label="News">
                       {ticket.newsStatus === 'blocked' ? (
@@ -95,7 +111,7 @@ export function SignalDeskView({ tickets, onApproveManual, onSkip }: SignalDeskV
                         </span>
                       ) : (
                         <span className="inline-flex rounded-full border border-[var(--safe-border)] bg-[var(--safe-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--safe-fg)]">
-                          Clear
+                          {isFutures ? 'Allowed' : 'Clear'}
                         </span>
                       )}
                       {ticket.skipReason && (
