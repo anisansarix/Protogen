@@ -1,5 +1,5 @@
 # ProtoGen Futures Instrument Template: Micro E-mini S&P 500 (MES)
-# Placeholder fees below — MUST verify against live CQG/Tradovate or Rithmic fee schedule before live capital.
+# Verified Lucid Trading all-in fees (2026-12-30) — confirm on your broker statement before real capital.
 # All decimal fields are encoded as strings to avoid floating-point rounding.
 
 symbol = "MES"
@@ -14,10 +14,10 @@ volume_max = "40"
 volume_step = "1"
 micro_equivalent_weight = 1
 
-# Placeholder per-side fee schedule (round-trip = 2 * sum = $1.24/contract).
-commission_per_side_usd = "0.25"
-exchange_fee_per_side_usd = "0.35"
-nfa_fee_per_side_usd = "0.02"
+# Verified Lucid Trading schedule (all-in per side, checked 2026-12-30): $0.50/side ($1.00 round-trip).
+commission_per_side_usd = "0.50"
+exchange_fee_per_side_usd = "0.00"
+nfa_fee_per_side_usd = "0.00"
 intraday_margin_usd = "50.00"
 
 default_risk_factor = "1.00"

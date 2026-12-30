@@ -303,9 +303,10 @@ All three operate on closed `M5`/`M15` bars, carry mandatory ATR-based Stop-Loss
 
 ---
 
-## 10. Pre-Live Verification Checklist (Required Before Real Capital)
-1. Confirm whether Lucid's `4:45 PM EST` cutoff follows `America/New_York` DST (`4:45 PM EDT` in summer, standard CME close) or fixed `UTC-5`. Defaulting to `16:45 America/New_York` with `16:30` halt / `16:40` flatten is safe against both in summer (`3:40 PM EST`) and matches winter (`4:40 PM EST`) — **wait:** in summer, `4:45 PM EDT` is `3:45 PM EST`, so `16:40 EDT` covers EDT; if Lucid ever literally meant `4:45 PM EST` fixed year-round, that would be `17:45 EDT` (after CME close, impossible). Still confirm on Lucid's portal.
-2. Confirm exact `LucidPro` Funded **LucidScale DLL** behavior when peak EOD balance is between `$50,000` and `$52,100` (check Lucid Help Center), and whether `LucidPro` Funded `40%` consistency resets per payout cycle or applies account-lifetime.
-3. Update placeholder per-side commissions and CME/COMEX/NFA fees in `config/futures/*.toml` with actual CQG/Tradovate or Rithmic broker schedule.
-4. Note prior Help Center discrepancies (`25K Pro` DLL card vs old doc; `Daily` consistency card vs old doc) before ever adding those profiles.
-5. Verify Rust/MSVC, Node/npm, and NinjaTrader 8 installation versions on Windows 11.
+## 10. Pre-Live Verification Checklist (Updated 2026-12-30)
+1. **[Verified — Help Center]** Lucid states **flat by `4:45 PM EST`** Mon–Fri, **reopen `6:00 PM EST`** Sun–Thu, auto-flatten without failing. ProtoGen keeps `America/New_York` `16:30` entry halt / `16:40` force-flat (safely flat ahead of both `4:45 PM EDT` and `4:45 PM EST`).
+2. **[Verified — Help Center]** `50K LucidPro` Funded `LucidScale DLL` starts at a fixed **`$1,200` soft DLL** before surpassing `$52,100` (Initial Trail Balance), and never decreases on drawdown. `40%` consistency applies **per payout cycle** and resets after every approved payout. *(Double-check exact formula above `$52,100`: Help Center writes `Highest EOD Account Profit * 60%`, whereas our TOML currently stores `trigger_balance_usd = "52100.00"` -> `(peak_eod - 52100) * 0.60` floored at `$1,200` — confirm with support before real money on LucidPro!)*
+3. **[Verified — Help Center, applied to TOMLs]** Lucid Trading all-in per-side commissions: **`MES` `$0.50/side` (`$1.00` RT)**, **`MNQ` `$0.50/side` (`$1.00` RT)**, **`MGC` `$0.80/side` (`$1.60` RT)** updated in `config/futures/{MES,MNQ,MGC}.toml`.
+4. **[Verified — Help Center]** `50K LucidFlex` Funded payout lock = **`$50,100`** (`Initial + $100`), `5` winning days `>= $150`, `50%` profit up to `$2,000`, NO buffer, `90/10` split. Note: Help Center indicates **no scaling restrictions during Eval** (our `lucid_flex_50k_eval.toml` currently stays conservatively capped at `20/30/40`).
+5. **[Pending]** Note prior Help Center discrepancies (`25K Pro` DLL card vs old doc; `Daily` consistency card vs old doc) before ever adding those profiles.
+6. **[Done]** Rust/MSVC (`1.101.0`), Node/npm (`v24.22.3`/`11.19.1`), and NinjaTrader 8 (`C:\Program Files\NinjaTrader 8\bin`) verified installed on Windows 11.

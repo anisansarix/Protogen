@@ -443,14 +443,14 @@ mod tests {
         assert_eq!(mes.volume_step, dec!(1));
         assert_eq!(mes.micro_equivalent_weight, 1);
         assert_eq!(mes.default_spread_ticks, 1);
-        assert_eq!(mes.round_trip_fees_per_contract_usd(), dec!(1.24));
+        assert_eq!(mes.round_trip_fees_per_contract_usd(), dec!(1.00));
 
         let mnq = FuturesInstrumentConfig::from_toml_file(&dir.join("MNQ.toml")).unwrap();
         assert_eq!(mnq.symbol, "MNQ");
         assert_eq!(mnq.correlation_group, CorrelationGroup::UsEquityIndex);
         assert_eq!(mnq.point_value_usd, dec!(2.00));
         assert_eq!(mnq.default_risk_factor, dec!(0.75));
-        assert_eq!(mnq.round_trip_fees_per_contract_usd(), dec!(1.24));
+        assert_eq!(mnq.round_trip_fees_per_contract_usd(), dec!(1.00));
 
         let mgc = FuturesInstrumentConfig::from_toml_file(&dir.join("MGC.toml")).unwrap();
         assert_eq!(mgc.symbol, "MGC");
@@ -459,7 +459,7 @@ mod tests {
         assert_eq!(mgc.digits, 1);
         assert_eq!(mgc.point_value_usd, dec!(10.00));
         assert_eq!(mgc.default_spread_ticks, 2);
-        assert_eq!(mgc.round_trip_fees_per_contract_usd(), dec!(1.54));
+        assert_eq!(mgc.round_trip_fees_per_contract_usd(), dec!(1.60));
     }
 
     #[test]

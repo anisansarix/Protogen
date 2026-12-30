@@ -120,15 +120,15 @@ mod tests {
         assert_eq!(stress.slippage_price(&mes), dec!(0.375));
 
         // Round-trip fees = 2 * (comm + exchange + nfa), negative USD cost.
-        // MES: 2 * (0.25 + 0.35 + 0.02) = 1.24 / contract.
-        assert_eq!(cost.round_trip_fees_usd(&mes, 1), dec!(-1.24));
-        assert_eq!(cost.round_trip_fees_usd(&mes, 3), dec!(-3.72));
-        assert_eq!(stress.round_trip_fees_usd(&mes, 1), dec!(-1.86));
+        // MES: 2 * (0.50 + 0.00 + 0.00) = 1.00 / contract (verified Lucid schedule).
+        assert_eq!(cost.round_trip_fees_usd(&mes, 1), dec!(-1.00));
+        assert_eq!(cost.round_trip_fees_usd(&mes, 3), dec!(-3.00));
+        assert_eq!(stress.round_trip_fees_usd(&mes, 1), dec!(-1.50));
         assert_eq!(cost.round_trip_fees_usd(&mes, 0), dec!(0.00));
 
-        // MGC: 2 * (0.25 + 0.50 + 0.02) = 1.54 / contract.
-        assert_eq!(cost.round_trip_fees_usd(&mgc, 2), dec!(-3.08));
-        assert_eq!(stress.round_trip_fees_usd(&mgc, 1), dec!(-2.31));
+        // MGC: 2 * (0.80 + 0.00 + 0.00) = 1.60 / contract (verified Lucid schedule).
+        assert_eq!(cost.round_trip_fees_usd(&mgc, 2), dec!(-3.20));
+        assert_eq!(stress.round_trip_fees_usd(&mgc, 1), dec!(-2.40));
     }
 
     proptest! {

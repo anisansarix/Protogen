@@ -113,9 +113,9 @@ mod tests {
         .unwrap();
 
         assert_eq!(res.final_lot_size, dec!(3));
-        assert_eq!(res.loss_per_lot_usd, dec!(21.24));
-        assert_eq!(res.actual_risk_usd, dec!(63.72));
-        assert_eq!(res.actual_risk_pct, dec!(0.0012744));
+        assert_eq!(res.loss_per_lot_usd, dec!(21.00));
+        assert_eq!(res.actual_risk_usd, dec!(63.00));
+        assert_eq!(res.actual_risk_pct, dec!(0.00126));
         assert!(res.skip_reason.is_none());
     }
 
@@ -123,7 +123,7 @@ mod tests {
     fn futures_sizing_caps_by_dll_and_mll_room_and_skips_below_one() {
         let mes = load_futures("MES");
         // Default budget is $75, DLL room is $50, MLL room is $45 -> effective cap $45
-        // $45 / $21.24 = 2.118... -> 2 contracts -> $42.48
+        // $45 / $21.00 = 2.142... -> 2 contracts -> $42.00
         let capped = compute_futures_contracts(&FuturesSizingInput {
             effective_equity: dec!(50000.00),
             base_risk_pct: dec!(0.0015),
@@ -141,7 +141,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(capped.final_lot_size, dec!(2));
-        assert_eq!(capped.actual_risk_usd, dec!(42.48));
+        assert_eq!(capped.actual_risk_usd, dec!(42.00));
         assert_eq!(capped.target_risk_usd, dec!(45.00));
 
         // Room below 1 contract ($20.00 < $21.24) -> 0 contracts, 0 risk, skip_reason populated
@@ -192,7 +192,7 @@ mod tests {
     fn futures_sizing_applies_instrument_risk_factor_and_rejects_bad_sl() {
         let mnq = load_futures("MNQ");
         // Budget: $50,000 * 0.0015 * 0.75 = $56.25
-        // SL: 20 pts = 80 ticks * $0.50 = $40.00 + $1.24 = $41.24/contract -> 1 contract
+        // SL: 20 pts = 80 ticks * $0.50 = $40.00 + $1.00 = $41.00/contract -> 1 contract
         let res = compute_futures_contracts(&FuturesSizingInput {
             effective_equity: dec!(50000.00),
             base_risk_pct: dec!(0.0015),
@@ -210,8 +210,8 @@ mod tests {
         })
         .unwrap();
         assert_eq!(res.final_lot_size, dec!(1));
-        assert_eq!(res.loss_per_lot_usd, dec!(41.24));
-        assert_eq!(res.actual_risk_usd, dec!(41.24));
+        assert_eq!(res.loss_per_lot_usd, dec!(41.00));
+        assert_eq!(res.actual_risk_usd, dec!(41.00));
 
         // Too-close SL (< 2 ticks = 0.50)
         assert!(matches!(
@@ -526,9 +526,9 @@ mod tests {
                 active_scaling_cap_micros,
             } => {
                 assert_eq!(ticket.contracts_u32(), Some(3));
-                assert_eq!(ticket.loss_per_lot_usd, dec!(21.24));
-                assert_eq!(ticket.actual_risk_usd, dec!(63.72));
-                assert_eq!(ticket.estimated_rt_fees_usd, dec!(3.72));
+                assert_eq!(ticket.loss_per_lot_usd, dec!(21.00));
+                assert_eq!(ticket.actual_risk_usd, dec!(63.00));
+                assert_eq!(ticket.estimated_rt_fees_usd, dec!(3.00));
                 assert_eq!(
                     ticket.correlation_group,
                     Some(CorrelationGroup::UsEquityIndex)
@@ -858,8 +858,8 @@ mod tests {
         match approved {
             FuturesRiskGuardOutcome::Approved { ticket, .. } => {
                 assert_eq!(ticket.contracts_u32(), Some(2));
-                assert_eq!(ticket.actual_risk_usd, dec!(43.08));
-                assert_eq!(ticket.estimated_rt_fees_usd, dec!(3.08));
+                assert_eq!(ticket.actual_risk_usd, dec!(43.20));
+                assert_eq!(ticket.estimated_rt_fees_usd, dec!(3.20));
                 assert_eq!(ticket.correlation_group, Some(CorrelationGroup::Metals));
             }
             FuturesRiskGuardOutcome::Rejected { reasons, .. } => {
