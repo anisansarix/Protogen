@@ -123,6 +123,8 @@ namespace NinjaTrader.NinjaScript.AddOns
             public double ActiveTakeProfit;
             public bool HasTakeProfit;
             public double EntryPrice;
+            public double RemainingEntryCommissionUsd;
+            public int RemainingEntryQty;
             public MarketPosition Direction;
             public string OcoGroup;
             public Order SlOrder;
@@ -1027,6 +1029,8 @@ namespace NinjaTrader.NinjaScript.AddOns
                             }
                             existingMeta.SlOrder = pending.SlOrder;
                             existingMeta.TpOrder = pending.TpOrder;
+                            existingMeta.RemainingEntryCommissionUsd += -Math.Abs(exec.Commission);
+                            existingMeta.RemainingEntryQty += exec.Quantity;
                         }
                         else
                         {
@@ -1039,6 +1043,8 @@ namespace NinjaTrader.NinjaScript.AddOns
                                 ActiveTakeProfit = pending.TakeProfit,
                                 HasTakeProfit = pending.HasTakeProfit,
                                 EntryPrice = exec.Price,
+                                RemainingEntryCommissionUsd = -Math.Abs(exec.Commission),
+                                RemainingEntryQty = exec.Quantity,
                                 Direction = pending.Direction,
                                 OcoGroup = pending.OcoGroup,
                                 SlOrder = pending.SlOrder,
@@ -1056,6 +1062,7 @@ namespace NinjaTrader.NinjaScript.AddOns
                     string signalTag = ord.Name ?? string.Empty;
                     string posId = "nt8-" + symbol;
                     double grossPnlUsd = 0;
+                    double allocatedEntryCommUsd = 0;
 
                     lock (stateLock)
                     {
@@ -1074,11 +1081,19 @@ namespace NinjaTrader.NinjaScript.AddOns
                                 double dirSign = meta.Direction == MarketPosition.Long ? 1.0 : -1.0;
                                 grossPnlUsd = (exec.Price - meta.EntryPrice) * dirSign * exec.Quantity * exec.Instrument.MasterInstrument.PointValue;
                             }
+                            if (meta.RemainingEntryQty > 0 && exec.Quantity > 0)
+                            {
+                                int usedQty = Math.Min(exec.Quantity, meta.RemainingEntryQty);
+                                allocatedEntryCommUsd = meta.RemainingEntryCommissionUsd * ((double)usedQty / (double)meta.RemainingEntryQty);
+                                meta.RemainingEntryCommissionUsd -= allocatedEntryCommUsd;
+                                meta.RemainingEntryQty -= usedQty;
+                            }
                         }
                     }
 
                     long holdSecs = Math.Max(0L, (long)(closedAtUtc - openedAtUtc).TotalSeconds);
-                    double commissionUsd = -Math.Abs(exec.Commission);
+                    // Include prorated entry-side commission + this exit execution's commission.
+                    double commissionUsd = allocatedEntryCommUsd - Math.Abs(exec.Commission);
                     // NT8 Execution.Commission is reported directly; separate exchange/NFA fee
                     // breakdown is feed-dependent and defaults to 0.00 when bundled by broker.
                     double feesUsd = 0.0;

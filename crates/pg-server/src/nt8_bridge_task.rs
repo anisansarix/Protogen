@@ -33,6 +33,7 @@ use pg_engine::{
     SimExecutionPort, SimPortConfig, StateStore,
 };
 use pg_nt8_bridge::{verify_loopback_host, Nt8BridgeClient, Nt8HandshakePolicy};
+use pg_risk::compute_open_position_risk_pct;
 use pg_strategy::{FuturesStrategy, PositionSyncState};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -599,8 +600,44 @@ pub fn run_nt8_port_session<P: ExecutionPort>(
 
                 let open_positions_core: Vec<OpenPosition> = open_positions
                     .iter()
-                    .map(|p| p.to_open_position(dec!(0.0025), Currency::USD, Currency::USD))
+                    .map(|p| {
+                        let p_sym_up = p.symbol.to_ascii_uppercase();
+                        let loaded_inst = instruments
+                            .get(&p_sym_up)
+                            .cloned()
+                            .or_else(|| load_futures_instrument(state, &p_sym_up).ok());
+                        let risk_pct = match loaded_inst {
+                            Some(ref pi) => compute_open_position_risk_pct(
+                                p.direction,
+                                p.open_price,
+                                p.stop_loss,
+                                p.quantity,
+                                pi.tick_size,
+                                pi.tick_value_usd,
+                                equity,
+                            ),
+                            None => Decimal::ONE, // Fail closed when contract template is unknown.
+                        };
+                        p.to_open_position(risk_pct, Currency::USD, Currency::USD)
+                    })
                     .collect();
+                let target_trading_date =
+                    pg_compliance::session_trading_date(&orch.profile, now_utc).ok();
+                let open_today_for_sym = u32::try_from(
+                    open_positions
+                        .iter()
+                        .filter(|p| {
+                            p.symbol.eq_ignore_ascii_case(&sym_up)
+                                && pg_compliance::session_trading_date(
+                                    &orch.profile,
+                                    p.opened_at_utc,
+                                )
+                                .ok()
+                                    == target_trading_date
+                        })
+                        .count(),
+                )
+                .unwrap_or(u32::MAX);
                 let managed_broker_pos = open_positions
                     .iter()
                     .find(|p| p.symbol.eq_ignore_ascii_case(&sym_up) && p.tag == cfg.strategy_id);
@@ -618,6 +655,13 @@ pub fn run_nt8_port_session<P: ExecutionPort>(
                         .store
                         .lock()
                         .map_err(|_| "store lock poisoned".to_owned())?;
+                    let trades_today_for_symbol = store.count_trades_on_trading_date(
+                        &cfg.account_id,
+                        &sym_up,
+                        &orch.profile,
+                        now_utc,
+                        open_today_for_sym,
+                    )?;
                     orch.on_closed_futures_bar(
                         &FuturesBarStepInput {
                             now_utc,
@@ -630,7 +674,7 @@ pub fn run_nt8_port_session<P: ExecutionPort>(
                             sibling_accounts: &siblings,
                             managed_position: managed_pos.as_ref(),
                             managed_opened_at_utc: managed_broker_pos.map(|p| p.opened_at_utc),
-                            trades_today_for_symbol: 0,
+                            trades_today_for_symbol,
                             ltf_bars: &ltf_bars,
                             htf_bars: &htf_bars,
                             news_status: &news_status,
@@ -1137,11 +1181,16 @@ fn persist_fill_and_compliance(
         .store
         .lock()
         .map_err(|_| "store lock poisoned".to_owned())?;
+    // Deduplicate by fill_id so replayed fill events never double-count compliance PnL.
+    if store.trade_exists(&fill.fill_id)? {
+        return Ok(());
+    }
+    let prev_comp = orch.compliance_state.clone();
     let _ = orch
         .record_fill(fill, &mut *store)
         .map_err(|e| e.to_string())?;
     let corr_group = inst.map(|i| i.correlation_group.as_str().to_owned());
-    store.upsert_trade(&StoredTradeRecord {
+    let trade_res = store.upsert_trade(&StoredTradeRecord {
         id: fill.fill_id.clone(),
         account_id: orch.account_id.clone(),
         strategy_id: fill.tag.clone(),
@@ -1168,7 +1217,12 @@ fn persist_fill_and_compliance(
         fees_usd: fill.fees_usd.to_string(),
         hold_duration_secs: i64::try_from(fill.hold_duration_secs).unwrap_or(i64::MAX),
         correlation_group: corr_group,
-    })?;
+    });
+    if trade_res.is_err() {
+        orch.compliance_state = prev_comp.clone();
+        let _ = store.save_compliance_state(&prev_comp);
+    }
+    trade_res?;
     Ok(())
 }
 

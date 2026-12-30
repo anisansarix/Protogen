@@ -18,4 +18,4 @@ pub use news_file::{
     load_news_calendar_file, load_news_status, save_news_calendar, NewsCalendarFile,
     DEFAULT_MAX_NEWS_AGE_HOURS,
 };
-pub use state::AccountComplianceState;
+pub use state::{session_trading_date, AccountComplianceState};

@@ -20,15 +20,19 @@ use pg_compliance::DEFAULT_MAX_NEWS_AGE_HOURS;
 use pg_core::{Direction, InstrumentConfig, OpenPosition};
 use pg_data::{resample_h1_to_h4, Timeframe, UtcBar};
 use pg_engine::{
-    mt5_position_to_port_position, BarStepInput, EngineOrderAction, LiveRuntime, RuntimeConfig,
+    mt5_position_to_port_position, BarStepInput, EngineOrderAction, LiveRuntime, PortBrokerFill,
+    RuntimeConfig, StateStore,
 };
-use pg_mt5_bridge::{convert_broker_bars_to_utc, BridgeClient, BridgeCommand, RawBrokerBar};
+use pg_mt5_bridge::{
+    convert_broker_bars_to_utc, parse_broker_naive, BridgeClient, BridgeCommand, RawBrokerBar,
+};
+use pg_risk::compute_open_position_risk_pct;
 use pg_strategy::{PositionSyncState, Strategy};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
 use crate::state::AppState;
-use crate::store_v2::{BridgeSnapshotRecord, StoredTicketRecord};
+use crate::store_v2::{BridgeSnapshotRecord, StoredTicketRecord, StoredTradeRecord};
 
 const MAX_BROKER_STATE_AGE_SECS: i64 = 30;
 
@@ -405,18 +409,39 @@ pub fn run_mt5_session(
                 .open_positions
                 .iter()
                 .filter_map(|p| {
-                    let pi = instruments.get(&p.symbol.to_ascii_uppercase())?;
+                    let p_sym_up = p.symbol.to_ascii_uppercase();
+                    let pi = instruments.get(&p_sym_up)?;
+                    let risk_pct = match rt.telemetry.specs.get(&p_sym_up) {
+                        Some(pos_spec) => compute_open_position_risk_pct(
+                            p.direction,
+                            p.open_price,
+                            p.stop_loss,
+                            p.volume,
+                            pos_spec.tick_size,
+                            pos_spec.tick_value,
+                            rt.telemetry.equity,
+                        ),
+                        None => Decimal::ONE, // Fail closed when live spec for an open position is missing.
+                    };
                     Some(OpenPosition {
                         symbol: p.symbol.clone(),
                         base_currency: pi.base_currency,
                         quote_currency: pi.quote_currency,
                         direction: p.direction,
-                        risk_pct: dec!(0.0025),
+                        risk_pct,
                         correlation_group: None,
                         micro_equivalent_count: 0,
                     })
                 })
                 .collect();
+            let open_count_for_sym = u32::try_from(
+                rt.telemetry
+                    .open_positions
+                    .iter()
+                    .filter(|p| p.symbol.eq_ignore_ascii_case(&sym_up))
+                    .count(),
+            )
+            .unwrap_or(u32::MAX);
             let managed_pos = rt
                 .telemetry
                 .open_positions
@@ -440,6 +465,13 @@ pub fn run_mt5_session(
                     .store
                     .lock()
                     .map_err(|_| "store lock poisoned".to_owned())?;
+                let trades_today_for_symbol = store.count_trades_on_trading_date(
+                    &cfg.account_id,
+                    &sym_up,
+                    &rt.orchestrator.profile,
+                    now_utc,
+                    open_count_for_sym,
+                )?;
                 rt.orchestrator
                     .on_closed_bar(
                         &BarStepInput {
@@ -450,7 +482,7 @@ pub fn run_mt5_session(
                             live_spec: &spec,
                             open_positions: &open_positions_core,
                             managed_position: managed_pos.as_ref(),
-                            trades_today_for_symbol: 0,
+                            trades_today_for_symbol,
                             ltf_bars: &eval_bars,
                             htf_bars: &fetched,
                             news_status: &news_status,
@@ -817,8 +849,13 @@ fn refresh_mt5_state(
             .map_err(|_| "store lock poisoned".to_owned())?;
         rt.refresh_broker_state(client, &mut *store, now_utc, false)
     };
-    if let Err(err) = refresh_res {
-        eprintln!("[bridge] broker state refresh failed (new entries blocked): {err}");
+    match refresh_res {
+        Ok(_) => {
+            ingest_mt5_closing_deals(state, rt);
+        }
+        Err(err) => {
+            eprintln!("[bridge] broker state refresh failed (new entries blocked): {err}");
+        }
     }
     let stale = match rt.last_reconcile_utc {
         Some(t) => (now_utc - t).num_seconds() > MAX_BROKER_STATE_AGE_SECS,
@@ -830,6 +867,110 @@ fn refresh_mt5_state(
         ));
     }
     Ok(())
+}
+
+fn ingest_mt5_closing_deals(state: &AppState, rt: &mut LiveRuntime) {
+    if rt.last_deals.is_empty() {
+        return;
+    }
+    let Ok(tz) = pg_core::parse_tz(&rt.config.server_tz) else {
+        return;
+    };
+    let deals = rt.last_deals.clone();
+    for deal in deals {
+        let trade_id = format!("mt5-{}-deal-{}", rt.config.account_id, deal.deal_ticket);
+        let already_ingested = match state.store.lock() {
+            Ok(store) => store.trade_exists(&trade_id).unwrap_or(true),
+            Err(_) => return,
+        };
+        if already_ingested {
+            continue;
+        }
+        let closed_at_utc = match parse_broker_naive(&deal.broker_time_raw)
+            .ok()
+            .and_then(|naive| pg_core::broker_local_to_utc(naive, tz).ok())
+        {
+            Some(dt) => dt,
+            None => {
+                eprintln!(
+                    "[bridge] skipping MT5 deal {} due to invalid broker_time_raw '{}'",
+                    deal.deal_ticket, deal.broker_time_raw
+                );
+                continue;
+            }
+        };
+        let fill = PortBrokerFill {
+            fill_id: trade_id.clone(),
+            symbol: deal.symbol.to_ascii_uppercase(),
+            tag: deal.magic_number.to_string(),
+            direction: Direction::Long,
+            quantity: deal.volume,
+            price: deal.price,
+            closed_at_utc,
+            hold_duration_secs: 0,
+            gross_pnl_usd: deal.profit,
+            commission_usd: deal.commission,
+            fees_usd: deal.swap,
+        };
+        let net_pnl = fill.net_pnl_usd();
+        let persisted = {
+            let Ok(mut store) = state.store.lock() else {
+                return;
+            };
+            let prev_comp = rt.orchestrator.compliance_state.clone();
+            if let Err(err) = rt.orchestrator.on_fill(&fill, &mut *store) {
+                eprintln!(
+                    "[bridge] failed to record MT5 deal {} in compliance state: {err}",
+                    deal.deal_ticket
+                );
+                continue;
+            }
+            let res = store.upsert_trade(&StoredTradeRecord {
+                id: trade_id.clone(),
+                account_id: rt.config.account_id.clone(),
+                strategy_id: fill.tag.clone(),
+                symbol: fill.symbol.clone(),
+                direction: "long".to_owned(),
+                magic_number: deal.magic_number as i64,
+                lot_size: deal.volume.to_string(),
+                intended_entry: deal.price.to_string(),
+                actual_fill: deal.price.to_string(),
+                exit_price: Some(deal.price.to_string()),
+                slippage_pips: "0.00".to_owned(),
+                spread_points: 0,
+                gross_pnl_usd: deal.profit.to_string(),
+                commission_usd: deal.commission.to_string(),
+                swap_usd: deal.swap.to_string(),
+                net_pnl_usd: net_pnl.to_string(),
+                r_multiple: "0.00".to_owned(),
+                session: "mt5".to_owned(),
+                opened_at_utc: closed_at_utc.to_rfc3339(),
+                closed_at_utc: Some(closed_at_utc.to_rfc3339()),
+                fees_usd: "0.00".to_owned(),
+                hold_duration_secs: 0,
+                correlation_group: None,
+            });
+            if res.is_err() {
+                // Roll back compliance state so retrying this deal never double-counts.
+                rt.orchestrator.compliance_state = prev_comp.clone();
+                let _ = store.save_compliance_state(&prev_comp);
+            }
+            res
+        };
+        if let Err(err) = persisted {
+            eprintln!("[bridge] failed to persist MT5 deal {trade_id}: {err}");
+            continue;
+        }
+        state.emit(
+            "trade",
+            Some(&rt.config.account_id),
+            serde_json::json!({
+                "fill_id": trade_id,
+                "symbol": fill.symbol,
+                "net_pnl_usd": net_pnl.to_string(),
+            }),
+        );
+    }
 }
 
 fn persist_snapshot(state: &AppState, cfg: &BridgeRunnerConfig, rt: &LiveRuntime, connected: bool) {

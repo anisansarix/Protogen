@@ -53,6 +53,50 @@ pub struct SizingResult {
     pub skip_reason: Option<String>,
 }
 
+/// Computes exact open-position risk as a fraction of `equity` from entry, stop-loss,
+/// size (lots or contracts), and broker tick value.
+///
+/// Fails closed (`Decimal::ONE`, 100%) when a nonzero position lacks a protective Stop-Loss
+/// or carries invalid tick/equity inputs.
+#[must_use]
+pub fn compute_open_position_risk_pct(
+    direction: Direction,
+    open_price: Decimal,
+    stop_loss: Decimal,
+    quantity: Decimal,
+    tick_size: Decimal,
+    tick_value: Decimal,
+    equity: Decimal,
+) -> Decimal {
+    if quantity <= Decimal::ZERO {
+        return Decimal::ZERO;
+    }
+    if stop_loss <= Decimal::ZERO
+        || tick_size <= Decimal::ZERO
+        || tick_value <= Decimal::ZERO
+        || equity <= Decimal::ZERO
+    {
+        return Decimal::ONE;
+    }
+    let dist = match direction {
+        Direction::Long => (open_price - stop_loss).max(Decimal::ZERO),
+        Direction::Short => (stop_loss - open_price).max(Decimal::ZERO),
+    };
+    if dist == Decimal::ZERO {
+        return Decimal::ZERO;
+    }
+    let Ok(ticks) = checked_div(dist, tick_size, "open_pos_ticks") else {
+        return Decimal::ONE;
+    };
+    let Ok(loss_per_unit) = checked_mul(ticks, tick_value, "open_pos_loss_per_unit") else {
+        return Decimal::ONE;
+    };
+    let Ok(risk_usd) = checked_mul(loss_per_unit, quantity, "open_pos_risk_usd") else {
+        return Decimal::ONE;
+    };
+    checked_div(risk_usd, equity, "open_pos_risk_pct").unwrap_or(Decimal::ONE)
+}
+
 /// Computes exact floored position size using live broker `tick_size`, `tick_value`,
 /// `volume_min`, `volume_max`, `volume_step`, and `stops_level_points`.
 pub fn compute_lot_size(input: &SizingInput<'_>) -> Result<SizingResult, RiskError> {

@@ -74,6 +74,8 @@ pub struct LiveRuntime {
     pub bars: BTreeMap<(String, Timeframe), Vec<UtcBar>>,
     /// UTC timestamp of the last successful broker state reconciliation.
     pub last_reconcile_utc: Option<DateTime<Utc>>,
+    /// Closing deals returned by the most recent `reconcile_state` snapshot.
+    pub last_deals: Vec<BrokerDeal>,
     /// Accepted entry orders awaiting confirmation in broker position/deal snapshots.
     pub in_flight_orders: BTreeMap<String, InFlightOrder>,
 }
@@ -103,6 +105,7 @@ impl LiveRuntime {
             },
             bars: BTreeMap::new(),
             last_reconcile_utc: None,
+            last_deals: Vec::new(),
             in_flight_orders: BTreeMap::new(),
         })
     }
@@ -228,6 +231,7 @@ impl LiveRuntime {
         let prev_count = self.telemetry.open_positions.len();
         let prev_reconciled = self.orchestrator.reconciled;
         self.telemetry.open_positions = positions;
+        self.last_deals = deals.clone();
         self.last_reconcile_utc = Some(now_utc);
         self.orchestrator.broker_state_error = None;
 

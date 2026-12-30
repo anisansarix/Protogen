@@ -17,5 +17,6 @@ pub use guard::{
     RiskGuardContext, RiskGuardOutcome,
 };
 pub use sizing::{
-    compute_futures_contracts, compute_lot_size, FuturesSizingInput, SizingInput, SizingResult,
+    compute_futures_contracts, compute_lot_size, compute_open_position_risk_pct,
+    FuturesSizingInput, SizingInput, SizingResult,
 };

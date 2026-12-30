@@ -19,7 +19,7 @@ use crate::error::ComplianceError;
 ///
 /// Validates `profile.reset_timezone` unconditionally; uses [`cme_trading_date`]
 /// (18:00 ET rollover) for `EodTrailing` accounts operating on `America/New_York`.
-pub(crate) fn session_trading_date(
+pub fn session_trading_date(
     profile: &PropFirmProfile,
     now_utc: DateTime<Utc>,
 ) -> Result<NaiveDate, ComplianceError> {

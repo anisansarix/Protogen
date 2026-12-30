@@ -410,6 +410,93 @@ impl SqliteStateStore {
         Ok(changed > 0)
     }
 
+    /// Returns `true` if a trade with `trade_id` has already been persisted (used for deal/fill dedup).
+    pub fn trade_exists(&self, trade_id: &str) -> Result<bool, String> {
+        let found: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT 1 FROM trades WHERE id = ?1 LIMIT 1",
+                params![trade_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|err| err.to_string())?;
+        Ok(found.is_some())
+    }
+
+    /// Counts trades executed for `(account_id, symbol)` on `now_utc`'s session trading date
+    /// inside `profile`'s reset timezone, surviving server restarts.
+    ///
+    /// Uses `max(sent_tickets_today, closed_trades_today + open_positions_for_symbol)` so:
+    /// - Sent entries survive restart even before closing.
+    /// - Manually opened/closed broker deals also count toward the daily cap.
+    /// - Rejected (`skipped`) tickets do NOT consume the daily allowance.
+    pub fn count_trades_on_trading_date(
+        &self,
+        account_id: &str,
+        symbol: &str,
+        profile: &pg_core::PropFirmProfile,
+        now_utc: chrono::DateTime<Utc>,
+        open_positions_for_symbol: u32,
+    ) -> Result<u32, String> {
+        let target_date =
+            pg_compliance::session_trading_date(profile, now_utc).map_err(|err| err.to_string())?;
+        let sym_up = symbol.to_ascii_uppercase();
+
+        let mut sent_tickets_today: u32 = 0;
+        {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT created_at_utc
+                     FROM signal_tickets
+                     WHERE account_id = ?1
+                       AND UPPER(symbol) = ?2
+                       AND status IN ('sent_demo', 'sent_live', 'filled', 'approved_sent')",
+                )
+                .map_err(|err| err.to_string())?;
+            let rows = stmt
+                .query_map(params![account_id, sym_up], |r| r.get::<_, String>(0))
+                .map_err(|err| err.to_string())?;
+            for item in rows {
+                let raw = item.map_err(|err| err.to_string())?;
+                if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&raw) {
+                    let utc = dt.with_timezone(&Utc);
+                    if pg_compliance::session_trading_date(profile, utc).ok() == Some(target_date) {
+                        sent_tickets_today = sent_tickets_today.saturating_add(1);
+                    }
+                }
+            }
+        }
+
+        let mut closed_trades_today: u32 = 0;
+        {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT COALESCE(closed_at_utc, opened_at_utc)
+                     FROM trades
+                     WHERE account_id = ?1
+                       AND UPPER(symbol) = ?2",
+                )
+                .map_err(|err| err.to_string())?;
+            let rows = stmt
+                .query_map(params![account_id, sym_up], |r| r.get::<_, String>(0))
+                .map_err(|err| err.to_string())?;
+            for item in rows {
+                let raw = item.map_err(|err| err.to_string())?;
+                if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&raw) {
+                    let utc = dt.with_timezone(&Utc);
+                    if pg_compliance::session_trading_date(profile, utc).ok() == Some(target_date) {
+                        closed_trades_today = closed_trades_today.saturating_add(1);
+                    }
+                }
+            }
+        }
+
+        Ok(sent_tickets_today.max(closed_trades_today.saturating_add(open_positions_for_symbol)))
+    }
+
     /// Inserts or updates a trade record.
     pub fn upsert_trade(&mut self, tr: &StoredTradeRecord) -> Result<(), String> {
         self.conn
