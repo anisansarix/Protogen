@@ -112,6 +112,7 @@ fn handshake_enforces_sim_interlock_and_account_binding() {
             equity: dec!(50000.00),
             protocol_version: SCHEMA_VERSION,
             timestamp_utc: utc(14, 0, 0),
+            auth_token: String::new(),
         };
         send_ok(
             &mut writer,
@@ -142,6 +143,7 @@ fn full_happy_path_handshake_reconcile_spec_bars_entry_modify_close_and_events()
             equity: dec!(50000.00),
             protocol_version: SCHEMA_VERSION,
             timestamp_utc: utc(14, 0, 0),
+            auth_token: String::new(),
         };
         send_ok(
             &mut writer,

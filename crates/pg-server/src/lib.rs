@@ -4,6 +4,7 @@
 //! Optional Tauri v2 desktop wrapper remains deferred and decoupled from this crate.
 
 pub mod api;
+pub mod auth;
 pub mod bridge_task;
 pub mod compliance_view;
 pub mod nt8_bridge_task;
@@ -16,6 +17,10 @@ pub use api::{
     validate_loopback_bind, ApiEnvelope, HealthDto, KillSwitchRequest, ServerError, API_ROUTES,
     DEFAULT_BIND_HOST, DEFAULT_PORT, INITIAL_MIGRATION_SQL, MIGRATION_V2_SQL, MIGRATION_V3_SQL,
     MIGRATION_V3_VERSION,
+};
+pub use auth::{
+    check_mt5_allowlist, constant_time_eq, generate_install_secret, load_or_create_secret,
+    parse_mt5_allowlist,
 };
 pub use bridge_task::{run_mt5_session, spawn_demo_bridge_loop, BridgeRunnerConfig};
 pub use compliance_view::{build_compliance_summary, AccountComplianceSummaryDto};

@@ -19,6 +19,8 @@
 .env
 .env.*
 !.env.example
+.protogen_api_token
+.protogen_bridge_token
 
 # MQL5 compiled outputs
 *.ex5

@@ -374,6 +374,7 @@ fn run_mt5_scenario(
         symbols: vec!["XAUUSD".to_owned()],
         strategy_id: "donchian_trend".to_owned(),
         timeframe: "H1".to_owned(),
+        auth_token: None,
     };
     let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let mut client = BridgeClient::from_stream(stream, Duration::from_secs(3)).unwrap();
@@ -495,6 +496,7 @@ fn run_nt8_stack_scenario(account_id: &str, slow_position_update: bool) -> (usiz
                     equity: dec!(50000.00),
                     protocol_version: NT8_SCHEMA_VERSION,
                     timestamp_utc: Utc::now(),
+                    auth_token: String::new(),
                 })
                 .unwrap(),
                 Nt8Command::ReconcileState { .. } => {
@@ -596,6 +598,7 @@ fn run_nt8_stack_scenario(account_id: &str, slow_position_update: bool) -> (usiz
         max_contracts_cap: 10,
         stops_level_ticks: 2,
         poll_interval_ms: 50,
+        auth_token: None,
     };
     let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let client = Nt8BridgeClient::from_stream(stream, Duration::from_secs(3)).unwrap();
@@ -689,6 +692,7 @@ fn nt8_heartbeat_floating_loss_reaches_compliance_and_flattens() {
                     equity: dec!(50000.00),
                     protocol_version: NT8_SCHEMA_VERSION,
                     timestamp_utc: Utc::now(),
+                    auth_token: String::new(),
                 })
                 .unwrap(),
                 Nt8Command::ReconcileState { .. } => {
@@ -781,6 +785,7 @@ fn nt8_heartbeat_floating_loss_reaches_compliance_and_flattens() {
         max_contracts_cap: 10,
         stops_level_ticks: 2,
         poll_interval_ms: 50,
+        auth_token: None,
     };
     let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let client = Nt8BridgeClient::from_stream(stream, Duration::from_secs(3)).unwrap();
@@ -864,6 +869,7 @@ fn nt8_failed_refresh_blocks_new_entries_but_allows_protective_exits() {
                             equity: dec!(50000.00),
                             protocol_version: NT8_SCHEMA_VERSION,
                             timestamp_utc: Utc::now(),
+                            auth_token: String::new(),
                         })
                         .unwrap(),
                     ),
@@ -998,6 +1004,7 @@ fn nt8_failed_refresh_blocks_new_entries_but_allows_protective_exits() {
         max_contracts_cap: 10,
         stops_level_ticks: 2,
         poll_interval_ms: 50,
+        auth_token: None,
     };
     let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let client = Nt8BridgeClient::from_stream(stream, Duration::from_secs(3)).unwrap();

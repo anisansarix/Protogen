@@ -80,6 +80,9 @@ pub enum Nt8Command {
         expected_account: String,
         /// Hard interlock requiring simulated/playback execution account.
         require_sim: bool,
+        /// Per-install bridge authentication secret.
+        #[serde(default)]
+        auth_token: String,
     },
     /// Request full open-position and recent-fill snapshot for startup/reconnect reconciliation.
     ReconcileState {
@@ -221,6 +224,9 @@ pub struct Nt8HandshakeAck {
     pub protocol_version: u32,
     /// Current UTC timestamp reported by the AddOn.
     pub timestamp_utc: DateTime<Utc>,
+    /// Echoed per-install bridge authentication secret.
+    #[serde(default)]
+    pub auth_token: String,
 }
 
 /// Live futures contract specification reported by `get_symbol_spec`.

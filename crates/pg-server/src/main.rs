@@ -15,9 +15,10 @@ use std::env;
 use std::path::PathBuf;
 
 use pg_server::{
-    build_router, spawn_demo_bridge_loop, spawn_nt8_bridge_loop, spawn_sim_replay_loop,
-    validate_loopback_bind, AppState, BridgeRunnerConfig, Nt8RunnerConfig, SqliteStateStore,
-    DEFAULT_BIND_HOST, DEFAULT_PORT,
+    build_router, check_mt5_allowlist, load_or_create_secret, parse_mt5_allowlist,
+    spawn_demo_bridge_loop, spawn_nt8_bridge_loop, spawn_sim_replay_loop, validate_loopback_bind,
+    AppState, BridgeRunnerConfig, Nt8RunnerConfig, SqliteStateStore, DEFAULT_BIND_HOST,
+    DEFAULT_PORT,
 };
 
 #[tokio::main]
@@ -50,6 +51,7 @@ async fn main() {
     ];
     let mut mt5_login: i64 = 0;
     let mut mt5_server = String::new();
+    let mut mt5_allowlist_raw = env::var("PROTOGEN_MT5_ALLOWLIST").unwrap_or_default();
 
     let mut i = 1usize;
     while i < args.len() {
@@ -149,6 +151,10 @@ async fn main() {
                 mt5_server = args[i + 1].clone();
                 i += 2;
             }
+            "--mt5-allowlist" if i + 1 < args.len() => {
+                mt5_allowlist_raw = args[i + 1].clone();
+                i += 2;
+            }
             _ => {
                 i += 1;
             }
@@ -184,7 +190,31 @@ async fn main() {
         }
     };
 
-    let state = AppState::new(store);
+    let db_dir = db_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let api_token =
+        match load_or_create_secret("PROTOGEN_API_TOKEN", &db_dir.join(".protogen_api_token")) {
+            Ok(t) => t,
+            Err(err) => {
+                eprintln!("failed to load/create API token: {err}");
+                std::process::exit(1);
+            }
+        };
+    let bridge_token = match load_or_create_secret(
+        "PROTOGEN_BRIDGE_TOKEN",
+        &db_dir.join(".protogen_bridge_token"),
+    ) {
+        Ok(t) => t,
+        Err(err) => {
+            eprintln!("failed to load/create bridge token: {err}");
+            std::process::exit(1);
+        }
+    };
+
+    let state = AppState::new(store).with_api_token(api_token);
     state.seed_defaults();
 
     match effective_broker.as_deref() {
@@ -199,6 +229,17 @@ async fn main() {
                 );
                 std::process::exit(1);
             };
+            let allowlist = match parse_mt5_allowlist(&mt5_allowlist_raw) {
+                Ok(a) => a,
+                Err(err) => {
+                    eprintln!("refused to start mt5 bridge: {err}");
+                    std::process::exit(1);
+                }
+            };
+            if let Err(err) = check_mt5_allowlist(&allowlist, mt5_login, &mt5_server) {
+                eprintln!("refused to start mt5 bridge: {err}");
+                std::process::exit(1);
+            }
             spawn_demo_bridge_loop(
                 state.clone(),
                 BridgeRunnerConfig {
@@ -210,6 +251,7 @@ async fn main() {
                     symbols,
                     strategy_id,
                     timeframe,
+                    auth_token: Some(bridge_token),
                 },
             );
         }
@@ -220,6 +262,10 @@ async fn main() {
                 );
                 std::process::exit(1);
             };
+            if kind == "nt8" && nt8_account.trim().is_empty() {
+                eprintln!("refused to start nt8 bridge: --nt8-account <name> is required");
+                std::process::exit(1);
+            }
             if allow_live_account {
                 eprintln!(
                     "WARNING: --allow-live-account is ENABLED for --broker {kind} (account '{nt8_account}'). Live capital is at risk!"
@@ -255,6 +301,7 @@ async fn main() {
                 max_contracts_cap: 20,
                 stops_level_ticks: 2,
                 poll_interval_ms: 1000,
+                auth_token: Some(bridge_token),
             };
             let res = if kind == "nt8" {
                 spawn_nt8_bridge_loop(state.clone(), nt8_cfg)

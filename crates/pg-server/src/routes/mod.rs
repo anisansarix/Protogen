@@ -6,7 +6,7 @@ pub mod desk;
 pub mod ops;
 pub mod quant;
 
-use axum::extract::Request;
+use axum::extract::{Request, State};
 use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -18,7 +18,11 @@ use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::ServeDir;
 
 use crate::api::ApiEnvelope;
+use crate::auth::constant_time_eq;
 use crate::state::AppState;
+
+/// Header name carrying the per-install secret for mutating HTTP requests.
+pub const API_TOKEN_HEADER: &str = "x-protogen-token";
 
 /// Loopback browser origins permitted for CORS and WebSocket upgrades.
 pub const ALLOWED_ORIGINS: &[&str] = &[
@@ -68,6 +72,60 @@ async fn reject_non_loopback_host(req: Request, next: Next) -> Response {
                 StatusCode::FORBIDDEN,
                 "forbidden: non-loopback Host header (DNS rebinding guard)",
             );
+        }
+    }
+    next.run(req).await
+}
+
+fn extract_request_token(req: &Request) -> Option<&str> {
+    if let Some(val) = req.headers().get(API_TOKEN_HEADER) {
+        if let Ok(s) = val.to_str() {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed);
+            }
+        }
+    }
+    if let Some(val) = req.headers().get(header::AUTHORIZATION) {
+        if let Ok(s) = val.to_str() {
+            if let Some(tok) = s
+                .strip_prefix("Bearer ")
+                .or_else(|| s.strip_prefix("bearer "))
+            {
+                let trimmed = tok.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed);
+                }
+            }
+        }
+    }
+    None
+}
+
+async fn reject_unauthenticated_mutation(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let is_mutation = matches!(
+        *req.method(),
+        Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+    );
+    if is_mutation {
+        let Some(expected) = state.api_token.as_deref().filter(|t| !t.is_empty()) else {
+            return err_response(
+                StatusCode::UNAUTHORIZED,
+                "unauthorized: server API token not configured",
+            );
+        };
+        let Some(provided) = extract_request_token(&req) else {
+            return err_response(
+                StatusCode::UNAUTHORIZED,
+                "unauthorized: missing X-ProtoGen-Token or Authorization Bearer token",
+            );
+        };
+        if !constant_time_eq(expected, provided) {
+            return err_response(StatusCode::UNAUTHORIZED, "unauthorized: invalid API token");
         }
     }
     next.run(req).await
@@ -129,6 +187,10 @@ pub fn build_router(state: AppState, serve_ui: bool) -> Router {
         .route("/api/v1/ops/audit", get(ops::get_audit_log))
         .route("/api/v1/ops/export-brief", post(ops::export_brief))
         .route("/api/v1/ws/events", get(ops::ws_events))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            reject_unauthenticated_mutation,
+        ))
         .with_state(state)
         .layer(middleware::from_fn(reject_non_loopback_host))
         .layer(cors);

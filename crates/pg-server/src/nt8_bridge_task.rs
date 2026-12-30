@@ -73,6 +73,8 @@ pub struct Nt8RunnerConfig {
     pub stops_level_ticks: u32,
     /// Wall-clock poll/timer interval in milliseconds (default `1000`).
     pub poll_interval_ms: u64,
+    /// Optional per-install secret required during NT8 handshake (always set by `pg-server`).
+    pub auth_token: Option<String>,
 }
 
 impl Nt8RunnerConfig {
@@ -99,6 +101,7 @@ impl Nt8RunnerConfig {
         Nt8HandshakePolicy {
             expected_account: self.nt8_account.clone(),
             require_sim: self.require_sim || !self.allow_live_account,
+            auth_token: self.auth_token.clone(),
         }
     }
 }

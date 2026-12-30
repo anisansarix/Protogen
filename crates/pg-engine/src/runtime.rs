@@ -41,6 +41,9 @@ pub struct RuntimeConfig {
     pub symbols: Vec<String>,
     /// Closed deal history lookback days for reconciliation.
     pub reconcile_lookback_days: u32,
+    /// Optional per-install secret required during MT5 handshake.
+    #[serde(default)]
+    pub auth_token: Option<String>,
 }
 
 /// Live telemetry snapshot maintained by [`LiveRuntime`] for UI & bridge monitoring.
@@ -278,6 +281,7 @@ impl LiveRuntime {
             expected_login: self.config.expected_login,
             expected_server: self.config.expected_server.clone(),
             require_demo: self.config.require_demo,
+            auth_token: self.config.auth_token.clone().unwrap_or_default(),
         })?;
         if !hs_resp.ok {
             return Err(EngineError::Bridge(BridgeError::InvalidFrame {
@@ -297,6 +301,7 @@ impl LiveRuntime {
                 expected_login: self.config.expected_login,
                 expected_server: self.config.expected_server.clone(),
                 require_demo: self.config.require_demo,
+                auth_token: self.config.auth_token.clone(),
             },
             &ack,
         )?;
@@ -600,6 +605,7 @@ mod tests {
             server_tz: "Europe/Athens".to_owned(),
             symbols: vec!["EURUSD".to_owned()],
             reconcile_lookback_days: 7,
+            auth_token: None,
         };
         let mut rt = LiveRuntime::bootstrap(cfg, load_fp(), &mut store, now).unwrap();
         let report = rt
@@ -648,6 +654,7 @@ mod tests {
             server_tz: "Europe/Athens".to_owned(),
             symbols: vec!["EURUSD".to_owned()],
             reconcile_lookback_days: 7,
+            auth_token: None,
         };
         let mut rt = LiveRuntime::bootstrap(cfg, load_fp(), &mut store, now).unwrap();
         let report = rt

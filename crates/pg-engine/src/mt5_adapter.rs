@@ -171,6 +171,7 @@ impl ExecutionPort for Mt5ExecutionAdapter {
                 expected_login: self.policy.expected_login,
                 expected_server: self.policy.expected_server.clone(),
                 require_demo: self.policy.require_demo,
+                auth_token: self.policy.auth_token.clone().unwrap_or_default(),
             })
             .map_err(|e| e.to_string())?;
         if !resp.ok {

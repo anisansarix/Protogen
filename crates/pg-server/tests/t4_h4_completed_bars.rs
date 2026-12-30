@@ -209,6 +209,7 @@ fn mt5_h4_fetches_enough_history_and_skips_partial_bucket() {
         symbols: vec!["XAUUSD".to_owned()],
         strategy_id: "donchian_trend".to_owned(),
         timeframe: "H4".to_owned(),
+        auth_token: None,
     };
     let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let mut c = BridgeClient::from_stream(s, Duration::from_secs(3)).unwrap();

@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 axum.workspace = true
 chrono.workspace = true
+getrandom.workspace = true
 pg-backtest.workspace = true
 pg-compliance.workspace = true
 pg-core.workspace = true

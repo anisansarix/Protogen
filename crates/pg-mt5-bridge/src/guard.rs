@@ -22,6 +22,21 @@ pub struct HandshakePolicy {
     pub expected_server: String,
     /// When `true`, rejects any non-DEMO account unconditionally.
     pub require_demo: bool,
+    /// Optional per-install secret required on handshake ack (constant-time compared).
+    pub auth_token: Option<String>,
+}
+
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for (&x, &y) in ab.iter().zip(bb.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 /// Historical bar whose broker timestamp has been individually converted to UTC.
@@ -84,6 +99,13 @@ pub fn verify_handshake_binding(
                 policy.expected_server, ack.account_server
             ),
         });
+    }
+    if let Some(expected_tok) = &policy.auth_token {
+        if expected_tok.is_empty() || !constant_time_eq(expected_tok, &ack.auth_token) {
+            return Err(BridgeError::HandshakeRejected {
+                reason: "bridge authentication token missing or invalid".to_owned(),
+            });
+        }
     }
     Ok(())
 }
@@ -226,6 +248,7 @@ mod tests {
             expected_login: 123456,
             expected_server: "FundingPips-Demo".to_owned(),
             require_demo: true,
+            auth_token: None,
         };
         let live_ack = HandshakeAck {
             account_login: 123456,
@@ -235,6 +258,7 @@ mod tests {
             balance: dec!(25000.00),
             equity: dec!(25000.00),
             server_time_raw: "2026-06-15T12:00:00".to_owned(),
+            auth_token: String::new(),
         };
         assert!(matches!(
             verify_handshake_binding(&policy, &live_ack),

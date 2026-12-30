@@ -16,7 +16,8 @@ fn test_state() -> (AppState, PathBuf) {
     let _ = std::fs::create_dir_all(&dir);
     let repo_config = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../config");
     let store = SqliteStateStore::open_in_memory().unwrap();
-    let state = AppState::with_dirs(store, repo_config, dir.join("data"), dir.join("snapshots"));
+    let state = AppState::with_dirs(store, repo_config, dir.join("data"), dir.join("snapshots"))
+        .with_api_token("test-api-token-0123456789abcdef");
     state
         .seed_account(StoredAccountRecord {
             id: "fp_zero_25k_demo".to_owned(),
@@ -68,6 +69,7 @@ async fn health_compliance_kill_switch_and_export_brief_work_end_to_end() {
                 .method("POST")
                 .uri("/api/v1/accounts/fp_zero_25k_demo/kill-switch")
                 .header("content-type", "application/json")
+                .header("x-protogen-token", "test-api-token-0123456789abcdef")
                 .body(Body::from(
                     r#"{"engaged":true,"reason":"integration test halt"}"#,
                 ))
@@ -105,6 +107,7 @@ async fn health_compliance_kill_switch_and_export_brief_work_end_to_end() {
             Request::builder()
                 .method("POST")
                 .uri("/api/v1/ops/export-brief")
+                .header("x-protogen-token", "test-api-token-0123456789abcdef")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -130,6 +133,7 @@ async fn omitting_firm_profile_id_returns_400_without_defaulting() {
                 .method("POST")
                 .uri("/api/v1/quant/run")
                 .header("content-type", "application/json")
+                .header("x-protogen-token", "test-api-token-0123456789abcdef")
                 .body(Body::from(
                     r#"{"strategy_id":"london_pullback","symbols":["EURUSD"]}"#,
                 ))
@@ -152,6 +156,7 @@ async fn omitting_firm_profile_id_returns_400_without_defaulting() {
                 .method("POST")
                 .uri("/api/v1/accounts")
                 .header("content-type", "application/json")
+                .header("x-protogen-token", "test-api-token-0123456789abcdef")
                 .body(Body::from(
                     r#"{"id":"no_prof","name":"Bad","firm":"Lucid","execution_mode":"demo"}"#,
                 ))
@@ -184,6 +189,7 @@ async fn lucid_futures_account_creation_exposes_lucid_compliance_dto_and_require
                 .method("POST")
                 .uri("/api/v1/accounts")
                 .header("content-type", "application/json")
+                .header("x-protogen-token", "test-api-token-0123456789abcdef")
                 .body(Body::from(
                     r#"{
                         "id": "lucid_flex_eval_1",
@@ -252,6 +258,7 @@ async fn lucid_futures_account_creation_exposes_lucid_compliance_dto_and_require
             Request::builder()
                 .method("POST")
                 .uri("/api/v1/ops/export-brief")
+                .header("x-protogen-token", "test-api-token-0123456789abcdef")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -265,6 +272,7 @@ async fn lucid_futures_account_creation_exposes_lucid_compliance_dto_and_require
             Request::builder()
                 .method("POST")
                 .uri("/api/v1/ops/export-brief?account_id=lucid_flex_eval_1")
+                .header("x-protogen-token", "test-api-token-0123456789abcdef")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -284,7 +292,8 @@ fn empty_db_seed_defaults_does_not_create_fundingpips_account() {
     let _ = std::fs::create_dir_all(&dir);
     let repo_config = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../config");
     let store = SqliteStateStore::open_in_memory().unwrap();
-    let state = AppState::with_dirs(store, repo_config, dir.join("data"), dir.join("snapshots"));
+    let state = AppState::with_dirs(store, repo_config, dir.join("data"), dir.join("snapshots"))
+        .with_api_token("test-api-token-0123456789abcdef");
     state.seed_defaults();
     let accounts = state.store.lock().unwrap().list_accounts().unwrap();
     assert!(accounts.is_empty());

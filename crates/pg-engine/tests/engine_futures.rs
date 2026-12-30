@@ -720,6 +720,7 @@ fn nt8_execution_adapter_full_mock_peer_lifecycle() {
                         equity: dec!(50000.00),
                         protocol_version: NT8_SCHEMA_VERSION,
                         timestamp_utc: ts,
+                        auth_token: String::new(),
                     };
                     serde_json::to_value(ack).unwrap()
                 }
@@ -811,6 +812,7 @@ fn nt8_execution_adapter_full_mock_peer_lifecycle() {
         Nt8HandshakePolicy {
             expected_account: "Sim101".to_owned(),
             require_sim: true,
+            auth_token: None,
         },
         "America/New_York",
         7,
@@ -923,6 +925,7 @@ fn mt5_execution_adapter_full_mock_peer_lifecycle() {
             expected_login: 90241855,
             expected_server: "FundingPips-Demo".to_owned(),
             require_demo: true,
+            auth_token: None,
         },
         "Europe/Athens",
         7,

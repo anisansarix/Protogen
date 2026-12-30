@@ -38,7 +38,8 @@ fn test_state() -> (AppState, PathBuf) {
     let _ = std::fs::create_dir_all(dir.join("snapshots"));
     let repo_config = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../config");
     let store = SqliteStateStore::open_in_memory().unwrap();
-    let state = AppState::with_dirs(store, repo_config, dir.join("data"), dir.join("snapshots"));
+    let state = AppState::with_dirs(store, repo_config, dir.join("data"), dir.join("snapshots"))
+        .with_api_token("test-api-token-0123456789abcdef");
     state
         .seed_account(StoredAccountRecord {
             id: "lucid_flex_sim101".to_owned(),
@@ -73,6 +74,7 @@ fn default_runner_cfg(port: u16) -> Nt8RunnerConfig {
         max_contracts_cap: 20,
         stops_level_ticks: 2,
         poll_interval_ms: 50,
+        auth_token: None,
     }
 }
 
@@ -142,6 +144,7 @@ async fn quant_run_routes_futures_profile_to_databento_and_returns_clear_400_err
                 .method("POST")
                 .uri("/api/v1/quant/run")
                 .header("content-type", "application/json")
+                .header("x-protogen-token", "test-api-token-0123456789abcdef")
                 .body(Body::from(
                     r#"{
                         "strategy_id": "ny_orb_trend",
@@ -183,6 +186,7 @@ async fn quant_run_routes_futures_profile_to_databento_and_returns_clear_400_err
                 .method("POST")
                 .uri("/api/v1/quant/run")
                 .header("content-type", "application/json")
+                .header("x-protogen-token", "test-api-token-0123456789abcdef")
                 .body(Body::from(
                     r#"{
                         "strategy_id": "ny_orb_trend",
@@ -208,6 +212,7 @@ async fn quant_run_routes_futures_profile_to_databento_and_returns_clear_400_err
                 .method("POST")
                 .uri("/api/v1/quant/run")
                 .header("content-type", "application/json")
+                .header("x-protogen-token", "test-api-token-0123456789abcdef")
                 .body(Body::from(
                     r#"{
                         "strategy_id": "nonexistent_futures_strat",
@@ -274,6 +279,7 @@ fn spawn_mock_nt8_server(behavior: MockNt8Behavior) -> (u16, thread::JoinHandle<
                         balance: dec!(50000.00),
                         equity: dec!(50000.00),
                         timestamp_utc: Utc::now(),
+                        auth_token: String::new(),
                     })
                     .ok(),
                 },

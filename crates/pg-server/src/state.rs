@@ -39,6 +39,8 @@ pub struct AppState {
     pub data_dir: PathBuf,
     /// Root path for `ops/snapshots/` brief exports.
     pub snapshots_dir: PathBuf,
+    /// Per-install secret required on mutating HTTP routes (`POST`/`PUT`/`PATCH`/`DELETE`).
+    pub api_token: Option<String>,
 }
 
 impl AppState {
@@ -68,7 +70,15 @@ impl AppState {
             config_dir,
             data_dir,
             snapshots_dir,
+            api_token: None,
         }
+    }
+
+    /// Attaches the per-install secret required for all mutating HTTP requests.
+    #[must_use]
+    pub fn with_api_token(mut self, token: impl Into<String>) -> Self {
+        self.api_token = Some(token.into());
+        self
     }
 
     /// Publishes an event to all connected WebSocket clients (best-effort, non-blocking).

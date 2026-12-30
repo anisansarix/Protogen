@@ -17,6 +17,7 @@ input string InpHost             = "127.0.0.1";   // Loopback host ONLY (127.0.0
 input int    InpPort             = 19090;         // Local pg-mt5-bridge TCP port
 input long   InpExpectedLogin    = 0;             // Expected MT5 account login (0 = reject handshake)
 input string InpExpectedServer   = "";            // Expected MT5 broker server name
+input string InpAuthToken        = "";            // Required per-install bridge secret (.protogen_bridge_token)
 input bool   InpRequireDemo      = true;          // HARD interlock: require ACCOUNT_TRADE_MODE_DEMO
 input int    InpTimerMs          = 50;            // Non-blocking poll timer (ms)
 input int    InpHeartbeatMs      = 1000;          // Heartbeat interval (ms)
@@ -251,11 +252,29 @@ void HandleFrame(const string json)
 //+------------------------------------------------------------------+
 //| Handlers                                                         |
 //+------------------------------------------------------------------+
+bool ConstantTimeEquals(const string a, const string b)
+{
+   int la = StringLen(a);
+   int lb = StringLen(b);
+   if(la != lb) return false;
+   int diff = 0;
+   for(int i = 0; i < la; i++)
+      diff |= (StringGetCharacter(a, i) ^ StringGetCharacter(b, i));
+   return (diff == 0);
+}
+
 void HandleHandshake(const string req_id, const string cmd)
 {
    long login_in         = JsonGetLong(cmd, "expected_login");
    string server_in      = JsonGetString(cmd, "expected_server");
+   string auth_in        = JsonGetString(cmd, "auth_token");
    bool require_demo_in  = JsonGetBool(cmd, "require_demo", true);
+
+   if(StringLen(InpAuthToken) == 0 || !ConstantTimeEquals(InpAuthToken, auth_in))
+   {
+      SendError(req_id, "bridge authentication token missing or invalid");
+      return;
+   }
 
    long actual_login     = AccountInfoInteger(ACCOUNT_LOGIN);
    string actual_server  = AccountInfoString(ACCOUNT_SERVER);
@@ -290,14 +309,15 @@ void HandleHandshake(const string req_id, const string cmd)
 
    g_handshake_ok = true;
    string data = StringFormat(
-      "{\"account_login\":%I64d,\"account_server\":\"%s\",\"is_demo\":%s,\"currency\":\"%s\",\"balance\":\"%s\",\"equity\":\"%s\",\"server_time_raw\":\"%s\"}",
+      "{\"account_login\":%I64d,\"account_server\":\"%s\",\"is_demo\":%s,\"currency\":\"%s\",\"balance\":\"%s\",\"equity\":\"%s\",\"server_time_raw\":\"%s\",\"auth_token\":\"%s\"}",
       actual_login,
       JsonEscape(actual_server),
       is_demo ? "true" : "false",
       JsonEscape(AccountInfoString(ACCOUNT_CURRENCY)),
       DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2),
       DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2),
-      FormatBrokerTime(TimeTradeServer())
+      FormatBrokerTime(TimeTradeServer()),
+      JsonEscape(InpAuthToken)
    );
    SendOk(req_id, data);
 }

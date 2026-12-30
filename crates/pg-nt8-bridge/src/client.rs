@@ -110,6 +110,7 @@ impl Nt8BridgeClient {
         let resp = self.call(Nt8Command::Handshake {
             expected_account: policy.expected_account.clone(),
             require_sim: policy.require_sim,
+            auth_token: policy.auth_token.clone().unwrap_or_default(),
         })?;
         let ack: Nt8HandshakeAck = parse_ok_data(resp, "handshake")?;
         verify_handshake_binding(policy, &ack)?;

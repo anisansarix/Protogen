@@ -188,6 +188,17 @@ export async function fetchAttribution(
   );
 }
 
+function getAuthHeaders(): Record<string, string> {
+  try {
+    const stored =
+      typeof window !== 'undefined' ? window.localStorage.getItem('protogen_api_token') : null;
+    const token = (stored ?? '').trim();
+    return token ? { 'X-ProtoGen-Token': token } : {};
+  } catch {
+    return {};
+  }
+}
+
 export async function postQuantRun(payload: LiveQuantRunPayload): Promise<{
   ok: boolean;
   error?: string;
@@ -195,7 +206,11 @@ export async function postQuantRun(payload: LiveQuantRunPayload): Promise<{
   try {
     const res = await fetch('/api/v1/quant/run', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...getAuthHeaders(),
+      },
       body: JSON.stringify(payload),
     });
     if (res.ok) {
@@ -218,7 +233,11 @@ export async function postKillSwitch(
   try {
     const res = await fetch(`/api/v1/accounts/${encodeURIComponent(accountId)}/kill-switch`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...getAuthHeaders(),
+      },
       body: JSON.stringify({ engaged, reason }),
     });
     return res.ok;
@@ -231,7 +250,11 @@ export async function putNewsConfirmedEmpty(): Promise<boolean> {
   try {
     const res = await fetch('/api/v1/news', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...getAuthHeaders(),
+      },
       body: JSON.stringify({ source: 'operator_manual', events: [] }),
     });
     return res.ok;
@@ -244,7 +267,7 @@ export async function postExportBrief(): Promise<ExportBriefResult | null> {
   try {
     const res = await fetch('/api/v1/ops/export-brief', {
       method: 'POST',
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', ...getAuthHeaders() },
     });
     if (!res.ok) {
       return null;

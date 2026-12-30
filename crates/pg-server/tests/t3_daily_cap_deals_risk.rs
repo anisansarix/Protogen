@@ -375,6 +375,7 @@ fn mt5_daily_trade_cap_persists_across_restart() {
         symbols: vec!["XAUUSD".to_owned()],
         strategy_id: "donchian_trend".to_owned(),
         timeframe: "H1".to_owned(),
+        auth_token: None,
     };
     let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let mut client = BridgeClient::from_stream(stream, Duration::from_secs(3)).unwrap();
@@ -433,6 +434,7 @@ fn mt5_closing_deal_ingestion_deduplicates_across_polls_and_restart() {
         symbols: vec!["XAUUSD".to_owned()],
         strategy_id: "donchian_trend".to_owned(),
         timeframe: "H1".to_owned(),
+        auth_token: None,
     };
     let s1 = TcpStream::connect(("127.0.0.1", port1)).unwrap();
     let mut c1 = BridgeClient::from_stream(s1, Duration::from_secs(3)).unwrap();
@@ -467,6 +469,7 @@ fn mt5_closing_deal_ingestion_deduplicates_across_polls_and_restart() {
         symbols: vec!["XAUUSD".to_owned()],
         strategy_id: "donchian_trend".to_owned(),
         timeframe: "H1".to_owned(),
+        auth_token: None,
     };
     let s2 = TcpStream::connect(("127.0.0.1", port2)).unwrap();
     let mut c2 = BridgeClient::from_stream(s2, Duration::from_secs(3)).unwrap();
@@ -559,6 +562,7 @@ fn mt5_open_position_risk_uses_entry_sl_volume_not_hardcoded_quarter_pct() {
         symbols: vec!["EURUSD".to_owned(), "XAUUSD".to_owned()],
         strategy_id: "donchian_trend".to_owned(),
         timeframe: "H1".to_owned(),
+        auth_token: None,
     };
     let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let mut c = BridgeClient::from_stream(s, Duration::from_secs(3)).unwrap();
@@ -648,6 +652,7 @@ fn nt8_daily_cap_and_fill_dedup_hold_across_restart() {
                     equity: dec!(50098.00),
                     protocol_version: NT8_SCHEMA_VERSION,
                     timestamp_utc: Utc::now(),
+                    auth_token: String::new(),
                 })
                 .unwrap(),
                 Nt8Command::ReconcileState { .. } => serde_json::json!({
@@ -742,6 +747,7 @@ fn nt8_daily_cap_and_fill_dedup_hold_across_restart() {
         max_contracts_cap: 10,
         stops_level_ticks: 2,
         poll_interval_ms: 50,
+        auth_token: None,
     };
     let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let client = Nt8BridgeClient::from_stream(s, Duration::from_secs(3)).unwrap();

@@ -55,6 +55,8 @@ pub struct BridgeRunnerConfig {
     pub strategy_id: String,
     /// Execution timeframe (`"M15"`, `"H1"`, or `"H4"`).
     pub timeframe: String,
+    /// Optional per-install secret required during MT5 handshake (always set by `pg-server`).
+    pub auth_token: Option<String>,
 }
 
 /// Spawns the live MT5 DEMO bridge loop using a dedicated `std::net::TcpListener`
@@ -112,6 +114,11 @@ pub fn run_mt5_session(
     stop_flag: Option<&AtomicBool>,
     poll_interval: Duration,
 ) -> Result<(), String> {
+    if cfg.expected_login <= 0 || cfg.expected_server.trim().is_empty() {
+        return Err(
+            "MT5 bridge requires explicit --mt5-login (> 0) and non-empty --mt5-server".to_owned(),
+        );
+    }
     let profile_id = {
         let store = state
             .store
@@ -134,6 +141,7 @@ pub fn run_mt5_session(
         server_tz: cfg.server_tz.clone(),
         symbols: cfg.symbols.clone(),
         reconcile_lookback_days: 7,
+        auth_token: cfg.auth_token.clone(),
     };
 
     let now = Utc::now();

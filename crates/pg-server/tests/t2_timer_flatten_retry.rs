@@ -239,6 +239,7 @@ fn mt5_equity_drop_without_new_bar_closes_all_positions_within_one_poll() {
         symbols: vec!["XAUUSD".to_owned()],
         strategy_id: "donchian_trend".to_owned(),
         timeframe: "H1".to_owned(),
+        auth_token: None,
     };
     let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let mut client = BridgeClient::from_stream(stream, Duration::from_secs(3)).unwrap();
@@ -435,6 +436,7 @@ fn mt5_rejected_close_is_retried_and_logged_to_audit() {
         symbols: vec!["XAUUSD".to_owned()],
         strategy_id: "donchian_trend".to_owned(),
         timeframe: "H1".to_owned(),
+        auth_token: None,
     };
     let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let mut client = BridgeClient::from_stream(stream, Duration::from_secs(3)).unwrap();
@@ -523,6 +525,7 @@ fn nt8_rejected_flatten_is_retried_and_logged_to_audit() {
                             equity: dec!(48700.00),
                             protocol_version: NT8_SCHEMA_VERSION,
                             timestamp_utc: Utc::now(),
+                            auth_token: String::new(),
                         })
                         .unwrap(),
                     ),
@@ -645,6 +648,7 @@ fn nt8_rejected_flatten_is_retried_and_logged_to_audit() {
         max_contracts_cap: 10,
         stops_level_ticks: 2,
         poll_interval_ms: 50,
+        auth_token: None,
     };
     let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let client = Nt8BridgeClient::from_stream(stream, Duration::from_secs(3)).unwrap();

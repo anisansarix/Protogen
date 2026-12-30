@@ -423,8 +423,30 @@ namespace NinjaTrader.NinjaScript.AddOns
             }
         }
 
+        private static bool ConstantTimeEquals(string a, string b)
+        {
+            if (a == null || b == null || a.Length != b.Length)
+            {
+                return false;
+            }
+            int diff = 0;
+            for (int i = 0; i < a.Length; i++)
+            {
+                diff |= a[i] ^ b[i];
+            }
+            return diff == 0;
+        }
+
         private void HandleHandshake(string requestId, Dictionary<string, object> cmd)
         {
+            string expectedToken = (Environment.GetEnvironmentVariable("PROTOGEN_BRIDGE_TOKEN") ?? string.Empty).Trim();
+            string providedToken = GetString(cmd, "auth_token", string.Empty);
+            if (expectedToken.Length < 16 || !ConstantTimeEquals(expectedToken, providedToken))
+            {
+                SendResponse(requestId, false, null, "NT8 bridge authentication token missing or invalid");
+                return;
+            }
+
             string expectedAccount = GetString(cmd, "expected_account", string.Empty);
             bool clientReqSim = GetBool(cmd, "require_sim", true);
             string envSim = Environment.GetEnvironmentVariable("PROTOGEN_NT8_REQUIRE_SIM");
@@ -476,7 +498,8 @@ namespace NinjaTrader.NinjaScript.AddOns
                 { "balance", FormatMoney(target.Get(AccountItem.CashValue, Currency.UsDollar)) },
                 { "equity", FormatMoney(target.Get(AccountItem.NetLiquidation, Currency.UsDollar)) },
                 { "protocol_version", SchemaVersion },
-                { "timestamp_utc", FormatUtc(DateTime.UtcNow) }
+                { "timestamp_utc", FormatUtc(DateTime.UtcNow) },
+                { "auth_token", expectedToken }
             };
             SendResponse(requestId, true, ack, null);
         }

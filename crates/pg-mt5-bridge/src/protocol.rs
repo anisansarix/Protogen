@@ -36,6 +36,9 @@ pub enum BridgeCommand {
         expected_server: String,
         /// Hard interlock requiring `ACCOUNT_TRADE_MODE == DEMO`.
         require_demo: bool,
+        /// Per-install bridge authentication secret.
+        #[serde(default)]
+        auth_token: String,
     },
     /// Lightweight liveness ping.
     Ping,
@@ -163,6 +166,9 @@ pub struct HandshakeAck {
     pub equity: Decimal,
     /// Raw MT5 server timestamp.
     pub server_time_raw: String,
+    /// Echoed per-install bridge authentication secret.
+    #[serde(default)]
+    pub auth_token: String,
 }
 
 /// Raw OHLC bar carrying an unconverted broker-local naive timestamp.

@@ -25,6 +25,21 @@ pub struct HandshakePolicy {
     pub expected_account: String,
     /// When `true` (default), rejects any non-SIM account unconditionally.
     pub require_sim: bool,
+    /// Optional per-install secret required on handshake ack (constant-time compared).
+    pub auth_token: Option<String>,
+}
+
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for (&x, &y) in ab.iter().zip(bb.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 impl Default for HandshakePolicy {
@@ -32,6 +47,7 @@ impl Default for HandshakePolicy {
         Self {
             expected_account: String::new(),
             require_sim: true,
+            auth_token: None,
         }
     }
 }
@@ -43,7 +59,15 @@ impl HandshakePolicy {
         Self {
             expected_account: expected_account.into(),
             require_sim: true,
+            auth_token: None,
         }
+    }
+
+    /// Attaches a per-install secret required during the NT8 handshake.
+    #[must_use]
+    pub fn with_auth_token(mut self, token: impl Into<String>) -> Self {
+        self.auth_token = Some(token.into());
+        self
     }
 }
 
@@ -131,6 +155,13 @@ pub fn verify_handshake_binding(
             got: ack.protocol_version,
             expected: crate::protocol::SCHEMA_VERSION,
         });
+    }
+    if let Some(expected_tok) = &policy.auth_token {
+        if expected_tok.is_empty() || !constant_time_eq(expected_tok, &ack.auth_token) {
+            return Err(Nt8BridgeError::HandshakeRejected {
+                reason: "NT8 bridge authentication token missing or invalid".to_owned(),
+            });
+        }
     }
     Ok(())
 }
@@ -297,6 +328,7 @@ mod tests {
             equity: dec!(50000.00),
             protocol_version: 1,
             timestamp_utc: Utc.with_ymd_and_hms(2026, 6, 15, 14, 0, 0).unwrap(),
+            auth_token: String::new(),
         };
         assert!(matches!(
             verify_handshake_binding(&policy, &live_ack),
