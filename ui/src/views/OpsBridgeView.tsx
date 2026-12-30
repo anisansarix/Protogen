@@ -246,17 +246,34 @@ export function OpsBridgeView({
             <p className="mt-2 text-sm text-[var(--ink-secondary)]">No audit events logged yet.</p>
           ) : (
             <ul className="mt-3 divide-y divide-[#e5e9f0] text-sm">
-              {auditEvents.map((ev) => (
-                <li key={ev.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                  <div>
-                    <span className="font-medium text-[var(--ink-primary)]">{ev.event_type}</span>{' '}
-                    <span className="text-[var(--ink-secondary)]">{ev.detail}</span>
-                  </div>
-                  <span className="font-num text-xs text-[var(--ink-secondary)]">
-                    {ev.created_at_utc.slice(0, 19)}Z
-                  </span>
-                </li>
-              ))}
+              {auditEvents.map((ev) => {
+                const isFailure =
+                  ev.event_type.endsWith('_failed') ||
+                  ev.event_type === 'order_rejected' ||
+                  ev.event_type === 'bridge_disconnected';
+                return (
+                  <li
+                    key={ev.id}
+                    className={`flex flex-wrap items-center justify-between gap-2 py-2 ${
+                      isFailure ? 'rounded bg-[#fef2f2] px-2 -mx-2' : ''
+                    }`}
+                  >
+                    <div>
+                      <span
+                        className={`font-medium ${
+                          isFailure ? 'text-[#b91c1c]' : 'text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        {ev.event_type}
+                      </span>{' '}
+                      <span className="text-[var(--ink-secondary)]">{ev.detail}</span>
+                    </div>
+                    <span className="font-num text-xs text-[var(--ink-secondary)]">
+                      {ev.created_at_utc.slice(0, 19)}Z
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

@@ -307,6 +307,9 @@ pub fn run_nt8_port_session<P: ExecutionPort>(
     });
     let mut last_reconcile_utc: Option<DateTime<Utc>> = Some(now_reconcile);
     let mut in_flight_orders: BTreeMap<String, InFlightOrder> = BTreeMap::new();
+    let mut flatten_pending: Option<String> = None;
+    let mut flatten_attempted = false;
+    let mut pending_closes: BTreeMap<String, (String, String)> = BTreeMap::new();
     persist_port_snapshot(
         state,
         cfg,
@@ -467,17 +470,49 @@ pub fn run_nt8_port_session<P: ExecutionPort>(
                 .map_err(|e| e.to_string())?
         };
         for action in timer_actions {
-            execute_engine_action(
-                state,
-                cfg,
-                port,
-                &mut orch,
-                &action,
-                &open_positions,
-                &mut in_flight_orders,
-                now_utc,
-            );
-            refresh_port_state(
+            match action {
+                EngineOrderAction::EmergencyFlattenAll { reason } => {
+                    flatten_pending = Some(reason);
+                }
+                EngineOrderAction::ClosePosition { symbol, reason, .. } => {
+                    if let Some(pos) = open_positions
+                        .iter()
+                        .find(|p| p.symbol.eq_ignore_ascii_case(&symbol))
+                    {
+                        pending_closes
+                            .insert(pos.symbol.to_ascii_uppercase(), (pos.tag.clone(), reason));
+                    }
+                }
+                other => {
+                    execute_engine_action(
+                        state,
+                        cfg,
+                        port,
+                        &mut orch,
+                        &other,
+                        &open_positions,
+                        &mut in_flight_orders,
+                        now_utc,
+                    );
+                    refresh_port_state(
+                        state,
+                        cfg,
+                        port,
+                        &mut orch,
+                        coordinator,
+                        &mut open_positions,
+                        &mut balance,
+                        &mut equity,
+                        &mut last_reconcile_utc,
+                        &mut in_flight_orders,
+                        Utc::now(),
+                    );
+                }
+            }
+        }
+
+        if flatten_pending.is_some() {
+            run_nt8_flatten_pass(
                 state,
                 cfg,
                 port,
@@ -488,13 +523,29 @@ pub fn run_nt8_port_session<P: ExecutionPort>(
                 &mut equity,
                 &mut last_reconcile_utc,
                 &mut in_flight_orders,
-                Utc::now(),
+                &mut flatten_pending,
+                &mut flatten_attempted,
+            );
+            pending_closes.clear();
+        } else if !pending_closes.is_empty() {
+            run_nt8_pending_closes(
+                state,
+                cfg,
+                port,
+                &mut orch,
+                coordinator,
+                &mut open_positions,
+                &mut balance,
+                &mut equity,
+                &mut last_reconcile_utc,
+                &mut in_flight_orders,
+                &mut pending_closes,
             );
         }
 
-        // Closed-bar evaluation per contract (only when cleanly reconciled).
+        // Closed-bar evaluation per contract (only when cleanly reconciled and not flattening).
         let mut specs_snapshot = Vec::new();
-        if orch.reconciled {
+        if orch.reconciled && flatten_pending.is_none() {
             let siblings = coordinator.sibling_exposures_for(&cfg.account_id, now_utc);
             for contract in &cfg.contracts {
                 let sym_up = contract.to_ascii_uppercase();
@@ -598,30 +649,73 @@ pub fn run_nt8_port_session<P: ExecutionPort>(
                     eprintln!("[nt8] {sym_up} bar notes: {:?}", outcome.notes);
                 }
 
-                if !matches!(outcome.order_action, EngineOrderAction::None) {
-                    execute_engine_action(
-                        state,
-                        cfg,
-                        port,
-                        &mut orch,
-                        &outcome.order_action,
-                        &open_positions,
-                        &mut in_flight_orders,
-                        now_utc,
-                    );
-                    refresh_port_state(
-                        state,
-                        cfg,
-                        port,
-                        &mut orch,
-                        coordinator,
-                        &mut open_positions,
-                        &mut balance,
-                        &mut equity,
-                        &mut last_reconcile_utc,
-                        &mut in_flight_orders,
-                        Utc::now(),
-                    );
+                match outcome.order_action {
+                    EngineOrderAction::None => {}
+                    EngineOrderAction::EmergencyFlattenAll { reason } => {
+                        flatten_pending = Some(reason);
+                        run_nt8_flatten_pass(
+                            state,
+                            cfg,
+                            port,
+                            &mut orch,
+                            coordinator,
+                            &mut open_positions,
+                            &mut balance,
+                            &mut equity,
+                            &mut last_reconcile_utc,
+                            &mut in_flight_orders,
+                            &mut flatten_pending,
+                            &mut flatten_attempted,
+                        );
+                        pending_closes.clear();
+                    }
+                    EngineOrderAction::ClosePosition { symbol, reason, .. } => {
+                        if let Some(pos) = open_positions
+                            .iter()
+                            .find(|p| p.symbol.eq_ignore_ascii_case(&symbol))
+                        {
+                            pending_closes
+                                .insert(pos.symbol.to_ascii_uppercase(), (pos.tag.clone(), reason));
+                            run_nt8_pending_closes(
+                                state,
+                                cfg,
+                                port,
+                                &mut orch,
+                                coordinator,
+                                &mut open_positions,
+                                &mut balance,
+                                &mut equity,
+                                &mut last_reconcile_utc,
+                                &mut in_flight_orders,
+                                &mut pending_closes,
+                            );
+                        }
+                    }
+                    other => {
+                        execute_engine_action(
+                            state,
+                            cfg,
+                            port,
+                            &mut orch,
+                            &other,
+                            &open_positions,
+                            &mut in_flight_orders,
+                            now_utc,
+                        );
+                        refresh_port_state(
+                            state,
+                            cfg,
+                            port,
+                            &mut orch,
+                            coordinator,
+                            &mut open_positions,
+                            &mut balance,
+                            &mut equity,
+                            &mut last_reconcile_utc,
+                            &mut in_flight_orders,
+                            Utc::now(),
+                        );
+                    }
                 }
             }
             coordinator.record_heartbeat(&cfg.account_id, now_utc);
@@ -779,9 +873,15 @@ fn execute_engine_action<P: ExecutionPort>(
                         entry.broker_order_id = Some(pos_id.clone());
                     }
                 }
-                Err(_) => {
+                Err(err) => {
                     in_flight_orders.remove(&sym_up);
                     orch.release_contract_owner(&ticket.symbol, &ticket.strategy_id);
+                    log_and_emit_nt8_audit(
+                        state,
+                        &cfg.account_id,
+                        "order_rejected",
+                        &format!("symbol={} error={err}", ticket.symbol),
+                    );
                 }
             }
             if let Ok(mut store) = state.store.lock() {
@@ -829,7 +929,14 @@ fn execute_engine_action<P: ExecutionPort>(
                 .iter()
                 .find(|p| p.symbol.eq_ignore_ascii_case(symbol))
             {
-                let _ = port.modify_stop_loss(symbol, &pos.tag, *new_stop_loss);
+                if let Err(err) = port.modify_stop_loss(symbol, &pos.tag, *new_stop_loss) {
+                    log_and_emit_nt8_audit(
+                        state,
+                        &cfg.account_id,
+                        "modify_sl_failed",
+                        &format!("symbol={symbol} new_sl={new_stop_loss} error={err}"),
+                    );
+                }
             }
         }
         EngineOrderAction::ClosePosition { symbol, reason, .. } => {
@@ -837,14 +944,187 @@ fn execute_engine_action<P: ExecutionPort>(
                 .iter()
                 .find(|p| p.symbol.eq_ignore_ascii_case(symbol))
             {
-                let _ = port.close_position(symbol, &pos.tag, reason);
+                if let Err(err) = port.close_position(symbol, &pos.tag, reason) {
+                    log_and_emit_nt8_audit(
+                        state,
+                        &cfg.account_id,
+                        "close_failed",
+                        &format!("symbol={symbol} reason={reason} error={err}"),
+                    );
+                }
             }
         }
         EngineOrderAction::EmergencyFlattenAll { reason } => {
             eprintln!("[nt8] EMERGENCY FLATTEN ALL: {reason}");
-            let _ = port.flatten_all(reason);
+            if let Err(err) = port.flatten_all(reason) {
+                log_and_emit_nt8_audit(
+                    state,
+                    &cfg.account_id,
+                    "flatten_failed",
+                    &format!("reason={reason} error={err} (will retry)"),
+                );
+            }
         }
     }
+}
+
+fn log_and_emit_nt8_audit(state: &AppState, account_id: &str, event_type: &str, detail: &str) {
+    eprintln!("[nt8] {event_type}: {detail}");
+    if let Ok(mut store) = state.store.lock() {
+        let _ = store.log_audit_now(account_id, event_type, detail);
+    }
+    state.emit(
+        "audit",
+        Some(account_id),
+        serde_json::json!({ "event_type": event_type, "detail": detail }),
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_nt8_flatten_pass<P: ExecutionPort>(
+    state: &AppState,
+    cfg: &Nt8RunnerConfig,
+    port: &mut P,
+    orch: &mut AccountOrchestrator,
+    coordinator: &mut CrossAccountCoordinator,
+    open_positions: &mut Vec<PortBrokerPosition>,
+    balance: &mut Decimal,
+    equity: &mut Decimal,
+    last_reconcile_utc: &mut Option<DateTime<Utc>>,
+    in_flight_orders: &mut BTreeMap<String, InFlightOrder>,
+    flatten_pending: &mut Option<String>,
+    flatten_attempted: &mut bool,
+) {
+    let Some(reason) = flatten_pending.clone() else {
+        return;
+    };
+    refresh_port_state(
+        state,
+        cfg,
+        port,
+        orch,
+        coordinator,
+        open_positions,
+        balance,
+        equity,
+        last_reconcile_utc,
+        in_flight_orders,
+        Utc::now(),
+    );
+    // Only consider the account confirmed flat when broker refresh succeeded AND positions are empty.
+    if open_positions.is_empty() && orch.broker_state_error.is_none() {
+        if *flatten_attempted {
+            log_and_emit_nt8_audit(
+                state,
+                &cfg.account_id,
+                "emergency_flatten_confirmed",
+                &format!("all NT8 positions confirmed flat ({reason})"),
+            );
+        }
+        *flatten_pending = None;
+        *flatten_attempted = false;
+        return;
+    }
+
+    *flatten_attempted = true;
+    eprintln!("[nt8] EMERGENCY FLATTEN ALL: {reason}");
+    if let Err(err) = port.flatten_all(&reason) {
+        log_and_emit_nt8_audit(
+            state,
+            &cfg.account_id,
+            "flatten_failed",
+            &format!("reason={reason} error={err} (will retry)"),
+        );
+    }
+    refresh_port_state(
+        state,
+        cfg,
+        port,
+        orch,
+        coordinator,
+        open_positions,
+        balance,
+        equity,
+        last_reconcile_utc,
+        in_flight_orders,
+        Utc::now(),
+    );
+    if open_positions.is_empty() && orch.broker_state_error.is_none() {
+        log_and_emit_nt8_audit(
+            state,
+            &cfg.account_id,
+            "emergency_flatten_confirmed",
+            &format!("all NT8 positions confirmed flat ({reason})"),
+        );
+        *flatten_pending = None;
+        *flatten_attempted = false;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_nt8_pending_closes<P: ExecutionPort>(
+    state: &AppState,
+    cfg: &Nt8RunnerConfig,
+    port: &mut P,
+    orch: &mut AccountOrchestrator,
+    coordinator: &mut CrossAccountCoordinator,
+    open_positions: &mut Vec<PortBrokerPosition>,
+    balance: &mut Decimal,
+    equity: &mut Decimal,
+    last_reconcile_utc: &mut Option<DateTime<Utc>>,
+    in_flight_orders: &mut BTreeMap<String, InFlightOrder>,
+    pending_closes: &mut BTreeMap<String, (String, String)>,
+) {
+    refresh_port_state(
+        state,
+        cfg,
+        port,
+        orch,
+        coordinator,
+        open_positions,
+        balance,
+        equity,
+        last_reconcile_utc,
+        in_flight_orders,
+        Utc::now(),
+    );
+    pending_closes.retain(|sym_up, (tag, _)| {
+        open_positions
+            .iter()
+            .any(|p| p.symbol.eq_ignore_ascii_case(sym_up) && p.tag == *tag)
+    });
+    let targets: Vec<_> = pending_closes
+        .iter()
+        .map(|(s, (t, r))| (s.clone(), t.clone(), r.clone()))
+        .collect();
+    for (symbol, tag, reason) in targets {
+        if let Err(err) = port.close_position(&symbol, &tag, &reason) {
+            log_and_emit_nt8_audit(
+                state,
+                &cfg.account_id,
+                "close_failed",
+                &format!("symbol={symbol} tag={tag} reason={reason} error={err} (will retry)"),
+            );
+        }
+    }
+    refresh_port_state(
+        state,
+        cfg,
+        port,
+        orch,
+        coordinator,
+        open_positions,
+        balance,
+        equity,
+        last_reconcile_utc,
+        in_flight_orders,
+        Utc::now(),
+    );
+    pending_closes.retain(|sym_up, (tag, _)| {
+        open_positions
+            .iter()
+            .any(|p| p.symbol.eq_ignore_ascii_case(sym_up) && p.tag == *tag)
+    });
 }
 
 fn persist_fill_and_compliance(

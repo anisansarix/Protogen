@@ -19,7 +19,9 @@ use pg_backtest::build_builtin_strategy;
 use pg_compliance::DEFAULT_MAX_NEWS_AGE_HOURS;
 use pg_core::{Direction, InstrumentConfig, OpenPosition};
 use pg_data::{resample_h1_to_h4, Timeframe, UtcBar};
-use pg_engine::{BarStepInput, EngineOrderAction, LiveRuntime, RuntimeConfig};
+use pg_engine::{
+    mt5_position_to_port_position, BarStepInput, EngineOrderAction, LiveRuntime, RuntimeConfig,
+};
 use pg_mt5_bridge::{convert_broker_bars_to_utc, BridgeClient, BridgeCommand, RawBrokerBar};
 use pg_strategy::{PositionSyncState, Strategy};
 use rust_decimal::Decimal;
@@ -196,8 +198,11 @@ pub fn run_mt5_session(
         _ => Timeframe::H1,
     };
 
-    // Main poll loop: ping + refresh broker state + drain ticks + check closed bars.
+    // Main poll loop: ping + refresh broker state + timer compliance check + closed bars.
     let poll_sleep = poll_interval.max(Duration::from_millis(50));
+    let mut flatten_pending: Option<String> = None;
+    let mut flatten_attempted = false;
+    let mut pending_closes: BTreeMap<u64, (String, u64, String)> = BTreeMap::new();
     loop {
         if let Some(flag) = stop_flag {
             if flag.load(Ordering::Relaxed) {
@@ -247,6 +252,83 @@ pub fn run_mt5_session(
             (ks.engaged, news)
         };
         rt.orchestrator.kill_switch_active = ks_active;
+
+        // Bar-independent timer compliance tick: fires daily loss / breach / deferred exits
+        // within one poll interval even when zero new bars close.
+        let port_positions: Vec<_> = rt
+            .telemetry
+            .open_positions
+            .iter()
+            .map(|p| mt5_position_to_port_position(p, now_utc))
+            .collect();
+        let timer_actions = {
+            let mut store = state
+                .store
+                .lock()
+                .map_err(|_| "store lock poisoned".to_owned())?;
+            rt.orchestrator
+                .on_timer_tick(
+                    now_utc,
+                    rt.telemetry.balance,
+                    rt.telemetry.equity,
+                    &port_positions,
+                    &mut *store,
+                )
+                .map_err(|e| e.to_string())?
+        };
+        for action in timer_actions {
+            match action {
+                EngineOrderAction::EmergencyFlattenAll { reason } => {
+                    flatten_pending = Some(reason);
+                }
+                EngineOrderAction::ClosePosition {
+                    symbol,
+                    magic_number,
+                    reason,
+                } => {
+                    if let Some(pos) = rt
+                        .telemetry
+                        .open_positions
+                        .iter()
+                        .find(|p| p.symbol.eq_ignore_ascii_case(&symbol))
+                    {
+                        pending_closes
+                            .insert(pos.ticket, (pos.symbol.clone(), magic_number, reason));
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        if flatten_pending.is_some() {
+            run_mt5_flatten_pass(
+                state,
+                &cfg.account_id,
+                client,
+                &mut rt,
+                &mut flatten_pending,
+                &mut flatten_attempted,
+            )?;
+            pending_closes.clear();
+        } else if !pending_closes.is_empty() {
+            run_mt5_pending_closes(state, &cfg.account_id, client, &mut rt, &mut pending_closes)?;
+        }
+
+        // Skip new-bar entry evaluation while an emergency flatten is active.
+        if flatten_pending.is_some() {
+            persist_snapshot(state, cfg, &rt, true);
+            state.emit(
+                "bridge",
+                Some(&cfg.account_id),
+                serde_json::json!({
+                    "connected": true,
+                    "balance": rt.telemetry.balance.to_string(),
+                    "equity": rt.telemetry.equity.to_string(),
+                    "flatten_pending": true
+                }),
+            );
+            continue;
+        }
 
         // Refresh live specs + latest closed bars per symbol and evaluate when new bar closes.
         for sym in &cfg.symbols {
@@ -442,7 +524,22 @@ pub fn run_mt5_session(
                                 now_utc,
                             );
                         }
-                        _ => rt.clear_in_flight(&ticket.symbol),
+                        _ => {
+                            rt.clear_in_flight(&ticket.symbol);
+                            let err_msg = match &resp {
+                                Ok(r) => r
+                                    .error
+                                    .clone()
+                                    .unwrap_or_else(|| "order rejected".to_owned()),
+                                Err(e) => e.to_string(),
+                            };
+                            log_and_emit_audit(
+                                state,
+                                &cfg.account_id,
+                                "order_rejected",
+                                &format!("symbol={} error={err_msg}", ticket.symbol),
+                            );
+                        }
                     }
                     if let Ok(mut store) = state.store.lock() {
                         let status = match &resp {
@@ -499,12 +596,23 @@ pub fn run_mt5_session(
                         .iter()
                         .find(|p| p.symbol.eq_ignore_ascii_case(&symbol))
                     {
-                        let _ = client.call(BridgeCommand::ModifySltp {
+                        let resp = client.call(BridgeCommand::ModifySltp {
                             ticket: pos.ticket,
                             magic_number,
                             new_stop_loss,
                             new_take_profit: None,
                         });
+                        if let Some(err_msg) = response_err_message(&resp) {
+                            log_and_emit_audit(
+                                state,
+                                &cfg.account_id,
+                                "modify_sl_failed",
+                                &format!(
+                                    "ticket={} symbol={} new_sl={} error={err_msg}",
+                                    pos.ticket, pos.symbol, new_stop_loss
+                                ),
+                            );
+                        }
                     }
                     refresh_mt5_state(state, client, &mut rt, Utc::now())?;
                 }
@@ -520,24 +628,28 @@ pub fn run_mt5_session(
                         .find(|p| p.symbol.eq_ignore_ascii_case(&symbol))
                     {
                         eprintln!("[bridge] CLOSE DEMO {}: {reason}", pos.symbol);
-                        let _ = client.call(BridgeCommand::ClosePosition {
-                            ticket: pos.ticket,
-                            magic_number,
-                            emergency_flatten: false,
-                        });
+                        pending_closes
+                            .insert(pos.ticket, (pos.symbol.clone(), magic_number, reason));
+                        run_mt5_pending_closes(
+                            state,
+                            &cfg.account_id,
+                            client,
+                            &mut rt,
+                            &mut pending_closes,
+                        )?;
                     }
-                    refresh_mt5_state(state, client, &mut rt, Utc::now())?;
                 }
                 EngineOrderAction::EmergencyFlattenAll { reason } => {
-                    eprintln!("[bridge] EMERGENCY FLATTEN ALL: {reason}");
-                    for pos in &rt.telemetry.open_positions {
-                        let _ = client.call(BridgeCommand::ClosePosition {
-                            ticket: pos.ticket,
-                            magic_number: pos.magic_number,
-                            emergency_flatten: true,
-                        });
-                    }
-                    refresh_mt5_state(state, client, &mut rt, Utc::now())?;
+                    flatten_pending = Some(reason);
+                    run_mt5_flatten_pass(
+                        state,
+                        &cfg.account_id,
+                        client,
+                        &mut rt,
+                        &mut flatten_pending,
+                        &mut flatten_attempted,
+                    )?;
+                    pending_closes.clear();
                 }
             }
         }
@@ -553,6 +665,143 @@ pub fn run_mt5_session(
             }),
         );
     }
+}
+
+fn response_err_message<E: std::fmt::Display>(
+    res: &Result<pg_mt5_bridge::BridgeResponse, E>,
+) -> Option<String> {
+    match res {
+        Ok(r) if r.ok => None,
+        Ok(r) => Some(
+            r.error
+                .clone()
+                .unwrap_or_else(|| "rejected by broker".to_owned()),
+        ),
+        Err(err) => Some(err.to_string()),
+    }
+}
+
+fn log_and_emit_audit(state: &AppState, account_id: &str, event_type: &str, detail: &str) {
+    eprintln!("[bridge] {event_type}: {detail}");
+    if let Ok(mut store) = state.store.lock() {
+        let _ = store.log_audit_now(account_id, event_type, detail);
+    }
+    state.emit(
+        "audit",
+        Some(account_id),
+        serde_json::json!({ "event_type": event_type, "detail": detail }),
+    );
+}
+
+fn run_mt5_flatten_pass(
+    state: &AppState,
+    account_id: &str,
+    client: &mut BridgeClient,
+    rt: &mut LiveRuntime,
+    flatten_pending: &mut Option<String>,
+    flatten_attempted: &mut bool,
+) -> Result<(), String> {
+    let Some(reason) = flatten_pending.clone() else {
+        return Ok(());
+    };
+    refresh_mt5_state(state, client, rt, Utc::now())?;
+    if rt.telemetry.open_positions.is_empty() {
+        if *flatten_attempted && rt.orchestrator.broker_state_error.is_none() {
+            log_and_emit_audit(
+                state,
+                account_id,
+                "emergency_flatten_confirmed",
+                &format!("all MT5 positions confirmed flat ({reason})"),
+            );
+        }
+        if rt.orchestrator.broker_state_error.is_none() {
+            *flatten_pending = None;
+            *flatten_attempted = false;
+        }
+        return Ok(());
+    }
+
+    *flatten_attempted = true;
+    eprintln!(
+        "[bridge] EMERGENCY FLATTEN ALL ({} open): {reason}",
+        rt.telemetry.open_positions.len()
+    );
+    let targets = rt.telemetry.open_positions.clone();
+    for pos in targets {
+        let resp = client.call(BridgeCommand::ClosePosition {
+            ticket: pos.ticket,
+            magic_number: pos.magic_number,
+            emergency_flatten: true,
+        });
+        if let Some(err_msg) = response_err_message(&resp) {
+            log_and_emit_audit(
+                state,
+                account_id,
+                "flatten_failed",
+                &format!(
+                    "ticket={} symbol={} error={err_msg} (will retry)",
+                    pos.ticket, pos.symbol
+                ),
+            );
+        }
+    }
+    refresh_mt5_state(state, client, rt, Utc::now())?;
+    if rt.telemetry.open_positions.is_empty() && rt.orchestrator.broker_state_error.is_none() {
+        log_and_emit_audit(
+            state,
+            account_id,
+            "emergency_flatten_confirmed",
+            &format!("all MT5 positions confirmed flat ({reason})"),
+        );
+        *flatten_pending = None;
+        *flatten_attempted = false;
+    }
+    Ok(())
+}
+
+fn run_mt5_pending_closes(
+    state: &AppState,
+    account_id: &str,
+    client: &mut BridgeClient,
+    rt: &mut LiveRuntime,
+    pending_closes: &mut BTreeMap<u64, (String, u64, String)>,
+) -> Result<(), String> {
+    refresh_mt5_state(state, client, rt, Utc::now())?;
+    pending_closes.retain(|ticket, _| {
+        rt.telemetry
+            .open_positions
+            .iter()
+            .any(|p| p.ticket == *ticket)
+    });
+    let targets: Vec<_> = pending_closes
+        .iter()
+        .map(|(t, (s, m, r))| (*t, s.clone(), *m, r.clone()))
+        .collect();
+    for (ticket, symbol, magic_number, reason) in targets {
+        let resp = client.call(BridgeCommand::ClosePosition {
+            ticket,
+            magic_number,
+            emergency_flatten: false,
+        });
+        if let Some(err_msg) = response_err_message(&resp) {
+            log_and_emit_audit(
+                state,
+                account_id,
+                "close_failed",
+                &format!(
+                    "ticket={ticket} symbol={symbol} reason={reason} error={err_msg} (will retry)"
+                ),
+            );
+        }
+    }
+    refresh_mt5_state(state, client, rt, Utc::now())?;
+    pending_closes.retain(|ticket, _| {
+        rt.telemetry
+            .open_positions
+            .iter()
+            .any(|p| p.ticket == *ticket)
+    });
+    Ok(())
 }
 
 fn refresh_mt5_state(
