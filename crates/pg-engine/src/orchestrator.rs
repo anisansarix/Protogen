@@ -8,26 +8,47 @@
 //! 3. **Fail-closed entries, open exits:** Kill switch, DB error, stale ticks, or wide
 //!    spread block NEW entries — never exits or favorable SL ratchets.
 
-use chrono::{DateTime, Utc};
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, Duration, Utc};
 use pg_compliance::{
     evaluate_compliance, AccountComplianceState, ComplianceDecision, ComplianceError,
     NewsCalendarStatus,
 };
 use pg_core::{
-    magic_number, Direction, InstrumentConfig, LiveSymbolSpec, OpenPosition, PropFirmProfile,
-    SignalTicket,
+    magic_number, Direction, FuturesInstrumentConfig, InstrumentConfig, LiveSymbolSpec,
+    OpenPosition, PropFirmProfile, SignalTicket,
 };
 use pg_data::UtcBar;
 use pg_mt5_bridge::{validate_favorable_sltp_ratchet, BridgeError, ReconciliationReport};
-use pg_risk::{RiskError, RiskGuard, RiskGuardContext, RiskGuardOutcome};
+use pg_nt8_bridge::Nt8BridgeError;
+use pg_risk::{
+    FuturesRiskGuardContext, FuturesRiskGuardOutcome, RiskError, RiskGuard, RiskGuardContext,
+    RiskGuardOutcome, SiblingAccountExposure,
+};
 use pg_strategy::{
-    PositionSyncState, Strategy, StrategyContext, StrategyDecision, StrategyExitReason,
+    FuturesStrategy, FuturesStrategyContext, PositionSyncState, Strategy, StrategyContext,
+    StrategyDecision, StrategyExitReason,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::persistence::{AuditEvent, StateStore};
+use crate::port::{PortBrokerFill, PortBrokerPosition, PortReconciliationReport};
+
+/// Non-emergency strategy exit deferred until `min_exit_hold_seconds` has elapsed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeferredExit {
+    /// Contract/instrument symbol.
+    pub symbol: String,
+    /// Owning strategy tag.
+    pub tag: String,
+    /// Exit audit reason.
+    pub reason: String,
+    /// Earliest UTC timestamp at which the deferred exit may execute.
+    pub execute_after_utc: DateTime<Utc>,
+}
 
 /// Typed errors returned by [`AccountOrchestrator`].
 #[derive(Debug, Error)]
@@ -50,6 +71,9 @@ pub enum EngineError {
     /// MT5 bridge guard error.
     #[error(transparent)]
     Bridge(#[from] BridgeError),
+    /// NinjaTrader 8 bridge error.
+    #[error(transparent)]
+    Nt8Bridge(#[from] Nt8BridgeError),
 }
 
 /// Execution command emitted by the orchestrator toward `pg-mt5-bridge`.
@@ -133,6 +157,46 @@ pub struct BarStepInput<'a> {
     pub max_lot_cap: Decimal,
 }
 
+/// Input context for [`AccountOrchestrator::on_closed_futures_bar`].
+pub struct FuturesBarStepInput<'a> {
+    /// Evaluation timestamp in UTC.
+    pub now_utc: DateTime<Utc>,
+    /// Current broker cash balance in USD.
+    pub current_balance: Decimal,
+    /// Current broker net liquidation / equity in USD.
+    pub current_equity: Decimal,
+    /// Futures contract template configuration.
+    pub instrument: &'a FuturesInstrumentConfig,
+    /// Live broker symbol spec and quote snapshot.
+    pub live_spec: &'a LiveSymbolSpec,
+    /// Open/pending positions across the account (for correlation & scaling exposure).
+    pub open_positions: &'a [OpenPosition],
+    /// Raw broker open positions (including manual) for netting owner checks.
+    pub broker_open_positions: &'a [PortBrokerPosition],
+    /// Sibling account exposure snapshots for cross-account anti-hedging.
+    pub sibling_accounts: &'a [SiblingAccountExposure],
+    /// Open position owned specifically by this `(strategy, contract)`, if any.
+    pub managed_position: Option<&'a PositionSyncState>,
+    /// UTC timestamp when `managed_position` opened (enforces `min_exit_hold_seconds`).
+    pub managed_opened_at_utc: Option<DateTime<Utc>>,
+    /// Trades already executed today on this contract root.
+    pub trades_today_for_symbol: u32,
+    /// Closed execution-timeframe bars (oldest -> newest).
+    pub ltf_bars: &'a [UtcBar],
+    /// Strictly closed higher-timeframe bars (oldest -> newest).
+    pub htf_bars: &'a [UtcBar],
+    /// News calendar status (ignored when `profile.news_blackout_enabled == false`).
+    pub news_status: &'a NewsCalendarStatus,
+    /// Max allowed live tick age in seconds.
+    pub max_tick_age_seconds: i64,
+    /// Max allowed live spread in price units.
+    pub max_allowed_spread_price: Decimal,
+    /// Account/strategy max contract cap before scaling-tier narrowing.
+    pub max_contracts_cap: u32,
+    /// Minimum broker stop distance in ticks.
+    pub stops_level_ticks: u32,
+}
+
 /// Coordinates compliance, strategy, risk guard, reconciliation, and persistence
 /// for a single prop-firm account.
 pub struct AccountOrchestrator {
@@ -146,6 +210,10 @@ pub struct AccountOrchestrator {
     pub reconciled: bool,
     /// Operator kill switch halting new entries immediately.
     pub kill_switch_active: bool,
+    /// Non-emergency strategy exits deferred until `min_exit_hold_seconds` elapses.
+    pub deferred_exits: Vec<DeferredExit>,
+    /// Active single-strategy owner per uppercase futures contract symbol (netting invariant).
+    pub strategy_owners: BTreeMap<String, String>,
 }
 
 impl AccountOrchestrator {
@@ -177,6 +245,384 @@ impl AccountOrchestrator {
             compliance_state,
             reconciled: false,
             kill_switch_active: false,
+            deferred_exits: Vec::new(),
+            strategy_owners: BTreeMap::new(),
+        })
+    }
+
+    /// Applies broker-agnostic [`PortReconciliationReport`], hydrating single-strategy
+    /// contract ownership and persisting open positions for cross-account recovery.
+    pub fn apply_port_reconciliation<S: StateStore>(
+        &mut self,
+        report: &PortReconciliationReport,
+        store: &mut S,
+        now_utc: DateTime<Utc>,
+    ) -> Result<(), EngineError> {
+        self.reconciled = report.safe_to_resume_entries;
+        self.strategy_owners.clear();
+        for pos in &report.managed_positions {
+            if !pos.tag.trim().is_empty() {
+                self.strategy_owners
+                    .insert(pos.symbol.to_ascii_uppercase(), pos.tag.clone());
+            }
+        }
+        store
+            .save_open_positions(&self.account_id, &report.all_positions())
+            .map_err(EngineError::Persistence)?;
+
+        let detail = if report.safe_to_resume_entries {
+            format!(
+                "reconciled ok: {} managed, {} manual position(s)",
+                report.managed_positions.len(),
+                report.manual_positions.len()
+            )
+        } else {
+            format!(
+                "reconciliation halted: unprotected={:?}, anti_hedge={:?}",
+                report.unprotected_ids, report.anti_hedge_violations
+            )
+        };
+        store
+            .append_audit(AuditEvent {
+                account_id: self.account_id.clone(),
+                event_type: "reconciliation".to_owned(),
+                detail,
+                created_at_utc: now_utc,
+            })
+            .map_err(EngineError::Persistence)?;
+        Ok(())
+    }
+
+    /// Wall-clock timer step enforcing mandatory `16:40 ET` auto-flat, soft-DLL / emergency
+    /// flatten, and any matured deferred non-emergency exits — even with zero bar closes.
+    ///
+    /// Never gated on `reconciled` or `kill_switch_active` so protective exits always fire.
+    pub fn on_timer_tick<S: StateStore>(
+        &mut self,
+        now_utc: DateTime<Utc>,
+        current_balance: Decimal,
+        current_equity: Decimal,
+        open_positions: &[PortBrokerPosition],
+        store: &mut S,
+    ) -> Result<Vec<EngineOrderAction>, EngineError> {
+        let prev_state = self.compliance_state.clone();
+        let news_status = NewsCalendarStatus::Unavailable;
+        let compliance = evaluate_compliance(
+            &self.profile,
+            &mut self.compliance_state,
+            current_balance,
+            current_equity,
+            now_utc,
+            None,
+            &news_status,
+        )?;
+        if self.compliance_state != prev_state {
+            store
+                .save_compliance_state(&self.compliance_state)
+                .map_err(EngineError::Persistence)?;
+        }
+
+        // Priority 1: Emergency flatten (16:40 ET, soft-DLL, breach) NEVER waits for min-hold.
+        if compliance.should_emergency_flatten {
+            self.deferred_exits.clear();
+            let reason = if compliance.block_reasons.is_empty() {
+                "compliance emergency flatten threshold reached".to_owned()
+            } else {
+                compliance.block_reasons.join("; ")
+            };
+            return Ok(vec![EngineOrderAction::EmergencyFlattenAll { reason }]);
+        }
+
+        // Prune deferred exits for positions already closed by SL/TP, and fire matured ones.
+        let mut actions = Vec::new();
+        let mut remaining = Vec::with_capacity(self.deferred_exits.len());
+        let pending = std::mem::take(&mut self.deferred_exits);
+        for deferred in pending {
+            let sym_up = deferred.symbol.to_ascii_uppercase();
+            let still_open = open_positions
+                .iter()
+                .any(|p| p.symbol.to_ascii_uppercase() == sym_up && p.tag == deferred.tag);
+            if !still_open {
+                continue;
+            }
+            if now_utc >= deferred.execute_after_utc {
+                let magic = magic_number(&self.account_id, &deferred.tag, &deferred.symbol);
+                actions.push(EngineOrderAction::ClosePosition {
+                    symbol: deferred.symbol,
+                    magic_number: magic,
+                    reason: deferred.reason,
+                });
+            } else {
+                remaining.push(deferred);
+            }
+        }
+        self.deferred_exits = remaining;
+
+        Ok(actions)
+    }
+
+    /// Records a closed execution fill into [`AccountComplianceState::record_closed_trade`]
+    /// and persists atomically only when compliance state changed.
+    ///
+    /// Returns `true` if state changed and was persisted.
+    pub fn on_fill<S: StateStore>(
+        &mut self,
+        fill: &PortBrokerFill,
+        store: &mut S,
+    ) -> Result<bool, EngineError> {
+        let prev_state = self.compliance_state.clone();
+        self.compliance_state.record_closed_trade(
+            &self.profile,
+            fill.hold_duration_secs,
+            fill.net_pnl_usd(),
+            fill.closed_at_utc,
+        )?;
+        let changed = self.compliance_state != prev_state;
+        if changed {
+            store
+                .save_compliance_state(&self.compliance_state)
+                .map_err(EngineError::Persistence)?;
+        }
+        Ok(changed)
+    }
+
+    /// Alias for [`Self::on_fill`].
+    pub fn record_fill<S: StateStore>(
+        &mut self,
+        fill: &PortBrokerFill,
+        store: &mut S,
+    ) -> Result<bool, EngineError> {
+        self.on_fill(fill, store)
+    }
+
+    /// Releases single-strategy ownership for a contract once confirmed flat.
+    pub fn release_contract_owner(&mut self, symbol: &str, strategy_id: &str) {
+        let sym_up = symbol.to_ascii_uppercase();
+        if self.strategy_owners.get(&sym_up).map(String::as_str) == Some(strategy_id) {
+            self.strategy_owners.remove(&sym_up);
+        }
+    }
+
+    /// Verifies the v1 single-strategy-owner per `(account, contract)` netting constraint.
+    pub fn check_futures_contract_owner(
+        &self,
+        symbol: &str,
+        strategy_id: &str,
+        broker_open_positions: &[PortBrokerPosition],
+    ) -> Result<(), String> {
+        let sym_up = symbol.to_ascii_uppercase();
+        if let Some(owner) = self.strategy_owners.get(&sym_up) {
+            if owner != strategy_id {
+                return Err(format!(
+                    "netting contract '{sym_up}' is already owned by strategy '{owner}'"
+                ));
+            }
+        }
+        for pos in broker_open_positions {
+            if pos.symbol.to_ascii_uppercase() == sym_up {
+                if pos.is_manual() {
+                    return Err(format!(
+                        "netting contract '{sym_up}' has an open manual position"
+                    ));
+                }
+                if pos.tag != strategy_id {
+                    return Err(format!(
+                        "netting contract '{sym_up}' is already owned by strategy '{}'",
+                        pos.tag
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Evaluates one closed futures bar through `pg-compliance` -> `FuturesStrategy` -> `pg-risk`.
+    pub fn on_closed_futures_bar<S: StateStore>(
+        &mut self,
+        input: &FuturesBarStepInput<'_>,
+        strategy: &mut dyn FuturesStrategy,
+        store: &mut S,
+    ) -> Result<BarStepOutcome, EngineError> {
+        if !self.reconciled {
+            return Err(EngineError::NotReconciled {
+                account_id: self.account_id.clone(),
+            });
+        }
+
+        let prev_state = self.compliance_state.clone();
+        let compliance = evaluate_compliance(
+            &self.profile,
+            &mut self.compliance_state,
+            input.current_balance,
+            input.current_equity,
+            input.now_utc,
+            None,
+            input.news_status,
+        )?;
+        let state_persisted = self.compliance_state != prev_state;
+        if state_persisted {
+            store
+                .save_compliance_state(&self.compliance_state)
+                .map_err(EngineError::Persistence)?;
+        }
+
+        // Priority 1: Emergency flatten (16:40 ET / soft-DLL / breach) overrides everything.
+        if compliance.should_emergency_flatten {
+            self.deferred_exits.clear();
+            let reason = if compliance.block_reasons.is_empty() {
+                "compliance emergency flatten threshold reached".to_owned()
+            } else {
+                compliance.block_reasons.join("; ")
+            };
+            return Ok(BarStepOutcome {
+                order_action: EngineOrderAction::EmergencyFlattenAll { reason },
+                notes: compliance.block_reasons.clone(),
+                compliance,
+                state_persisted,
+            });
+        }
+
+        let strat_decision = strategy.on_closed_bar(&FuturesStrategyContext {
+            now_utc: input.now_utc,
+            instrument: input.instrument,
+            ltf_bars: input.ltf_bars,
+            htf_bars: input.htf_bars,
+            open_position: input.managed_position,
+        });
+        let magic = magic_number(&self.account_id, strategy.id(), &input.instrument.symbol);
+
+        let mut notes = Vec::new();
+        let order_action = match strat_decision {
+            StrategyDecision::Hold => EngineOrderAction::None,
+            StrategyDecision::Exit(reason) => {
+                let label = match reason {
+                    StrategyExitReason::EndOfDayFlat => "eod_flat".to_owned(),
+                    StrategyExitReason::SignalInvalidation { reason } => reason,
+                };
+                let effective_opened_at = input
+                    .managed_opened_at_utc
+                    .or_else(|| input.managed_position.map(|p| p.opened_at_utc));
+                if let (Some(ms), Some(opened_at)) =
+                    (&self.profile.microscalp_guard, effective_opened_at)
+                {
+                    let min_secs = i64::try_from(ms.min_exit_hold_seconds).unwrap_or(i64::MAX);
+                    let execute_after = opened_at + Duration::seconds(min_secs);
+                    if input.now_utc < execute_after {
+                        let sym_up = input.instrument.symbol.to_ascii_uppercase();
+                        let already_queued = self.deferred_exits.iter().any(|d| {
+                            d.symbol.to_ascii_uppercase() == sym_up && d.tag == strategy.id()
+                        });
+                        if !already_queued {
+                            self.deferred_exits.push(DeferredExit {
+                                symbol: input.instrument.symbol.clone(),
+                                tag: strategy.id().to_owned(),
+                                reason: label,
+                                execute_after_utc: execute_after,
+                            });
+                        }
+                        notes.push(format!(
+                            "non-emergency exit deferred until {execute_after} for min_exit_hold_seconds ({}s)",
+                            ms.min_exit_hold_seconds
+                        ));
+                        return Ok(BarStepOutcome {
+                            compliance,
+                            order_action: EngineOrderAction::None,
+                            state_persisted,
+                            notes,
+                        });
+                    }
+                }
+                EngineOrderAction::ClosePosition {
+                    symbol: input.instrument.symbol.clone(),
+                    magic_number: magic,
+                    reason: label,
+                }
+            }
+            StrategyDecision::TrailStopLoss { new_stop_loss } => {
+                let (direction, current_sl) = match input.managed_position {
+                    Some(pos) => (pos.direction, pos.stop_loss),
+                    None => (Direction::Long, Decimal::ZERO),
+                };
+                validate_favorable_sltp_ratchet(direction, current_sl, new_stop_loss)?;
+                EngineOrderAction::ModifyStopLoss {
+                    symbol: input.instrument.symbol.clone(),
+                    magic_number: magic,
+                    new_stop_loss,
+                }
+            }
+            StrategyDecision::Enter(intent) => {
+                if self.kill_switch_active {
+                    notes.push("kill switch active: new entry blocked".to_owned());
+                    EngineOrderAction::None
+                } else if let Err(owner_err) = self.check_futures_contract_owner(
+                    &input.instrument.symbol,
+                    strategy.id(),
+                    input.broker_open_positions,
+                ) {
+                    notes.push(owner_err);
+                    EngineOrderAction::None
+                } else {
+                    let out = RiskGuard::evaluate_futures_entry(&FuturesRiskGuardContext {
+                        account_id: &self.account_id,
+                        strategy_id: strategy.id(),
+                        profile: &self.profile,
+                        compliance: &compliance,
+                        instrument: input.instrument,
+                        live_spec: input.live_spec,
+                        open_positions: input.open_positions,
+                        sibling_accounts: input.sibling_accounts,
+                        trades_today_for_symbol: input.trades_today_for_symbol,
+                        closed_balance: input.current_balance,
+                        effective_equity: input.current_equity,
+                        direction: intent.direction,
+                        entry_price: intent.entry_price,
+                        stop_loss: intent.stop_loss,
+                        take_profit: intent.take_profit,
+                        max_tick_age_seconds: input.max_tick_age_seconds,
+                        max_allowed_spread_price: input.max_allowed_spread_price,
+                        max_contracts_cap: input.max_contracts_cap,
+                        stops_level_ticks: input.stops_level_ticks,
+                        now_utc: input.now_utc,
+                    })?;
+                    match out {
+                        FuturesRiskGuardOutcome::Approved { ticket, .. } => {
+                            self.strategy_owners.insert(
+                                input.instrument.symbol.to_ascii_uppercase(),
+                                strategy.id().to_owned(),
+                            );
+                            store
+                                .append_audit(AuditEvent {
+                                    account_id: self.account_id.clone(),
+                                    event_type: "entry_approved".to_owned(),
+                                    detail: format!(
+                                        "{} {} {} contract(s) (${} risk)",
+                                        ticket.symbol,
+                                        match ticket.direction {
+                                            Direction::Long => "long",
+                                            Direction::Short => "short",
+                                        },
+                                        ticket.final_lot_size,
+                                        ticket.actual_risk_usd
+                                    ),
+                                    created_at_utc: input.now_utc,
+                                })
+                                .map_err(EngineError::Persistence)?;
+                            EngineOrderAction::SubmitEntry { ticket }
+                        }
+                        FuturesRiskGuardOutcome::Rejected { reasons, .. } => {
+                            notes.extend(reasons);
+                            EngineOrderAction::None
+                        }
+                    }
+                }
+            }
+        };
+
+        Ok(BarStepOutcome {
+            compliance,
+            order_action,
+            state_persisted,
+            notes,
         })
     }
 
