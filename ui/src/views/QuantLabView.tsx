@@ -1,7 +1,42 @@
 import { useState } from 'react';
-import type { LiveBacktestRunDto, LiveQuantRunPayload } from '../lib/api';
-import { formatPctFromFraction } from '../lib/format';
-import type { StrategyValidationRow } from '../types/domain';
+import { FlaskConical, Play } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Empty,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty';
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Spinner } from '@/components/ui/spinner';
+import { SemanticBadge } from '@/components/StatusBadge';
+import type { LiveBacktestRunDto, LiveQuantRunPayload } from '@/lib/api';
+import { formatPctFromFraction } from '@/lib/format';
+import type { StrategyValidationRow } from '@/types/domain';
 
 interface QuantLabViewProps {
   strategies: StrategyValidationRow[];
@@ -10,34 +45,116 @@ interface QuantLabViewProps {
   onRunEvaluation: (payload: LiveQuantRunPayload) => Promise<{ ok: boolean; error?: string }>;
 }
 
+const PROFILE_OPTIONS = [
+  'fundingpips_zero_25k',
+  'lucid_flex_50k_eval',
+  'lucid_flex_50k_funded',
+  'lucid_pro_50k_eval',
+  'lucid_pro_50k_funded',
+] as const;
+
+const STRATEGY_OPTIONS = [
+  { id: 'donchian_trend', label: 'donchian_trend' },
+  { id: 'tsmom_h4', label: 'tsmom_h4' },
+  { id: 'asian_sweep', label: 'asian_sweep' },
+  { id: 'london_pullback', label: 'london_pullback' },
+  { id: 'swing_ema_pullback', label: 'swing_ema_pullback' },
+  { id: 'mean_reversion_bb', label: 'mean_reversion_bb' },
+  { id: 'london_orb_trend', label: 'london_orb_trend' },
+  { id: 'prev_day_breakout', label: 'prev_day_breakout' },
+  { id: 'opening_fade_reversion', label: 'opening_fade_reversion' },
+  { id: 'ny_momentum', label: 'ny_momentum' },
+  { id: 'vol_squeeze_breakout', label: 'vol_squeeze_breakout' },
+  { id: 'ny_orb_trend', label: 'ny_orb_trend' },
+  { id: 'vwap_prevday_fade', label: 'vwap_prevday_fade' },
+  { id: 'gold_ny_pullback', label: 'gold_ny_pullback' },
+] as const;
+
+interface ParsedRunSummary {
+  validationMode?: string;
+  sliceAccountState?: string;
+  newsUnfiltered?: boolean;
+  baselinePf?: string;
+  baselineTrades?: number;
+  stressPf?: string;
+  maxDdPct?: string;
+  gateReasons: string[];
+  rawPretty: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function parseRunSummary(jsonText: string): ParsedRunSummary {
+  try {
+    const parsed: unknown = JSON.parse(jsonText);
+    if (!isRecord(parsed)) {
+      return { gateReasons: [], rawPretty: jsonText };
+    }
+    const base = isRecord(parsed.baseline_metrics) ? parsed.baseline_metrics : null;
+    const stress = isRecord(parsed.stress_15x_metrics) ? parsed.stress_15x_metrics : null;
+    const gate = isRecord(parsed.promotion_gate) ? parsed.promotion_gate : null;
+    const reasonsRaw = gate && Array.isArray(gate.reasons) ? gate.reasons : [];
+    const gateReasons = reasonsRaw.filter((r): r is string => typeof r === 'string');
+    return {
+      validationMode:
+        typeof parsed.validation_mode === 'string' ? parsed.validation_mode : undefined,
+      sliceAccountState:
+        typeof parsed.slice_account_state === 'string' ? parsed.slice_account_state : undefined,
+      newsUnfiltered:
+        typeof parsed.news_unfiltered === 'boolean' ? parsed.news_unfiltered : undefined,
+      baselinePf: base && typeof base.profit_factor === 'string' ? base.profit_factor : undefined,
+      baselineTrades:
+        base && typeof base.total_trades === 'number' ? base.total_trades : undefined,
+      stressPf:
+        stress && typeof stress.profit_factor === 'string' ? stress.profit_factor : undefined,
+      maxDdPct:
+        base && typeof base.max_trailing_dd_pct === 'string'
+          ? base.max_trailing_dd_pct
+          : undefined,
+      gateReasons,
+      rawPretty: JSON.stringify(parsed, null, 2),
+    };
+  } catch {
+    return { gateReasons: [], rawPretty: jsonText };
+  }
+}
+
 export function QuantLabView({
   strategies,
   liveOnline,
   liveRuns,
   onRunEvaluation,
 }: QuantLabViewProps) {
-  const [strategyId, setStrategyId] = useState('asian_sweep');
+  const [strategyId, setStrategyId] = useState('donchian_trend');
   const [firmProfileId, setFirmProfileId] = useState('fundingpips_zero_25k');
   const [symbolsInput, setSymbolsInput] = useState('EURUSD,GBPUSD');
   const [walkForward, setWalkForward] = useState(true);
   const [mcSims, setMcSims] = useState('500');
   const [researchNoHalt, setResearchNoHalt] = useState(false);
   const [running, setRunning] = useState(false);
-  const [runMessage, setRunMessage] = useState<string | null>(null);
+  const [symbolsError, setSymbolsError] = useState<string | null>(null);
+  const [runStatus, setRunStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [selectedRun, setSelectedRun] = useState<LiveBacktestRunDto | null>(null);
 
   async function handleRun(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!liveOnline || running) {
+      return;
+    }
     const symbols = symbolsInput
       .split(',')
       .map((s) => s.trim().toUpperCase())
       .filter((s) => s.length > 0);
     if (symbols.length === 0) {
-      setRunMessage('Enter at least one symbol (e.g., EURUSD,GBPUSD or MES,MNQ).');
+      setSymbolsError('Enter at least one symbol.');
       return;
     }
+    setSymbolsError(null);
     const parsedMc = Number.parseInt(mcSims, 10);
     setRunning(true);
-    setRunMessage(null);
+    setRunStatus(null);
     const result = await onRunEvaluation({
       strategy_id: strategyId,
       symbols,
@@ -48,133 +165,186 @@ export function QuantLabView({
       research_no_halt: researchNoHalt,
     });
     setRunning(false);
-    setRunMessage(
+    setRunStatus(
       result.ok
-        ? 'Evaluation complete and saved to SQLite backtest_runs.'
-        : `Evaluation failed: ${result.error ?? 'unknown error'}`,
+        ? { ok: true, text: 'Run saved.' }
+        : { ok: false, text: result.error ?? 'Evaluation failed.' },
     );
   }
 
+  const parsedSelected = selectedRun ? parseRunSummary(selectedRun.result_json) : null;
+
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 id="main-heading" tabIndex={-1} className="text-2xl font-semibold tracking-tight">
+    <div className="flex flex-col gap-5">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h1
+          id="main-heading"
+          tabIndex={-1}
+          className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+        >
           Quant Lab
         </h1>
-        <p className="mt-1 text-sm text-[var(--ink-secondary)]">
-          Strict walk-forward promotion gates: &ge;150 OOS trades, IS PF &gt; 1.0, OOS PF &ge; 1.25,
-          1.5x cost-stress PF &gt; 1.05, FX max DD &le; 3.0% (3x Wed swap required) / Lucid Futures
-          max DD &le; 2.40% (zero swap, 0% microscalp breach).
-        </p>
-      </div>
+        <SemanticBadge tone="locked">Fixed-param rolling slices</SemanticBadge>
+      </header>
 
-      <section className="rounded-lg border border-[var(--border-hair)] bg-[var(--bg-surface)] p-5">
-        <h2 className="text-base font-semibold text-[var(--ink-primary)]">
-          Run Rust Strategy Evaluation
-        </h2>
-        <form onSubmit={(e) => void handleRun(e)} className="mt-3 grid gap-3 md:grid-cols-5">
-          <label className="text-xs font-medium text-[var(--ink-secondary)]">
-            Firm Profile
-            <select
-              value={firmProfileId}
-              onChange={(e) => setFirmProfileId(e.target.value)}
-              className="mt-1 block w-full rounded-md border border-[var(--border-hair)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-sm text-[var(--ink-primary)]"
-            >
-              <option value="fundingpips_zero_25k">fundingpips_zero_25k</option>
-              <option value="lucid_flex_50k_eval">lucid_flex_50k_eval</option>
-              <option value="lucid_flex_50k_funded">lucid_flex_50k_funded</option>
-              <option value="lucid_pro_50k_eval">lucid_pro_50k_eval</option>
-              <option value="lucid_pro_50k_funded">lucid_pro_50k_funded</option>
-            </select>
-          </label>
-          <label className="text-xs font-medium text-[var(--ink-secondary)]">
-            Strategy
-            <select
-              value={strategyId}
-              onChange={(e) => setStrategyId(e.target.value)}
-              className="mt-1 block w-full rounded-md border border-[var(--border-hair)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-sm text-[var(--ink-primary)]"
-            >
-              <option value="asian_sweep">asian_sweep (FX)</option>
-              <option value="london_pullback">london_pullback (FX)</option>
-              <option value="donchian_trend">donchian_trend (FX/Gold)</option>
-              <option value="tsmom_h4">tsmom_h4 (FX H4)</option>
-              <option value="swing_ema_pullback">swing_ema_pullback (FX)</option>
-              <option value="mean_reversion_bb">mean_reversion_bb (FX)</option>
-              <option value="london_orb_trend">london_orb_trend (FX)</option>
-              <option value="prev_day_breakout">prev_day_breakout (FX)</option>
-              <option value="opening_fade_reversion">opening_fade_reversion (FX)</option>
-              <option value="ny_momentum">ny_momentum (FX)</option>
-              <option value="vol_squeeze_breakout">vol_squeeze_breakout (FX)</option>
-              <option value="ny_orb_trend">ny_orb_trend (Futures)</option>
-              <option value="vwap_prevday_fade">vwap_prevday_fade (Futures)</option>
-              <option value="gold_ny_pullback">gold_ny_pullback (MGC)</option>
-            </select>
-          </label>
-          <label className="text-xs font-medium text-[var(--ink-secondary)]">
-            Symbols (CSV)
-            <input
-              type="text"
-              value={symbolsInput}
-              onChange={(e) => setSymbolsInput(e.target.value)}
-              placeholder="EURUSD,GBPUSD"
-              className="mt-1 block w-full rounded-md border border-[var(--border-hair)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-sm text-[var(--ink-primary)]"
-            />
-          </label>
-          <label className="text-xs font-medium text-[var(--ink-secondary)]">
-            Monte Carlo sims
-            <input
-              type="number"
-              min={0}
-              max={5000}
-              value={mcSims}
-              onChange={(e) => setMcSims(e.target.value)}
-              className="mt-1 block w-full rounded-md border border-[var(--border-hair)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-num text-sm text-[var(--ink-primary)]"
-            />
-          </label>
-          <div className="flex items-end">
-            <button
-              type="submit"
-              disabled={!liveOnline || running}
-              className="w-full rounded-md bg-[var(--accent-brand)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {running ? 'Running…' : liveOnline ? 'Run evaluation' : 'pg-server offline'}
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-4 md:col-span-5">
-            <label className="inline-flex items-center gap-2 text-xs text-[var(--ink-secondary)]">
-              <input
-                type="checkbox"
-                checked={walkForward}
-                onChange={(e) => setWalkForward(e.target.checked)}
-              />
-              Walk-forward OOS validation (with purge gap)
-            </label>
-            <label className="inline-flex items-center gap-2 text-xs text-[var(--caution-fg)]">
-              <input
-                type="checkbox"
-                checked={researchNoHalt}
-                onChange={(e) => setResearchNoHalt(e.target.checked)}
-              />
-              Research-only mode (bypass compliance halt; never for demo approval)
-            </label>
-          </div>
-        </form>
-        {runMessage && (
-          <p role="status" className="mt-3 text-sm text-[var(--ink-primary)]">
-            {runMessage}
-          </p>
-        )}
-      </section>
+      <Card>
+        <CardContent>
+          <form onSubmit={(e) => void handleRun(e)} className="flex flex-col gap-4">
+            <FieldGroup className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+              <Field>
+                <FieldLabel htmlFor="quant-profile">Profile</FieldLabel>
+                <Select
+                  value={firmProfileId}
+                  onValueChange={(next) => {
+                    if (next) {
+                      setFirmProfileId(next);
+                    }
+                  }}
+                >
+                  <SelectTrigger id="quant-profile" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {PROFILE_OPTIONS.map((p) => (
+                        <SelectItem key={p} value={p}>
+                          {p}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="quant-strategy">Strategy</FieldLabel>
+                <Select
+                  value={strategyId}
+                  onValueChange={(next) => {
+                    if (next) {
+                      setStrategyId(next);
+                    }
+                  }}
+                >
+                  <SelectTrigger id="quant-strategy" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {STRATEGY_OPTIONS.map((s) => (
+                        <SelectItem key={s.id} value={s.id}>
+                          {s.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              <Field data-invalid={symbolsError ? true : undefined}>
+                <FieldLabel htmlFor="quant-symbols">Symbols</FieldLabel>
+                <Input
+                  id="quant-symbols"
+                  value={symbolsInput}
+                  onChange={(e) => {
+                    setSymbolsInput(e.target.value);
+                    if (symbolsError) {
+                      setSymbolsError(null);
+                    }
+                  }}
+                  placeholder="EURUSD,GBPUSD"
+                  aria-invalid={symbolsError ? true : undefined}
+                />
+                {symbolsError && <FieldDescription>{symbolsError}</FieldDescription>}
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="quant-mc">MC sims</FieldLabel>
+                <Input
+                  id="quant-mc"
+                  type="number"
+                  min={0}
+                  max={5000}
+                  value={mcSims}
+                  onChange={(e) => setMcSims(e.target.value)}
+                  className="font-num"
+                />
+              </Field>
+
+              <div className="flex items-end">
+                <Button
+                  type="submit"
+                  variant={liveOnline ? 'default' : 'outline'}
+                  disabled={!liveOnline || running}
+                  className="w-full"
+                >
+                  {running ? (
+                    <Spinner data-icon="inline-start" />
+                  ) : (
+                    <Play data-icon="inline-start" aria-hidden="true" />
+                  )}
+                  {running ? 'Running' : liveOnline ? 'Run' : 'Server offline'}
+                </Button>
+              </div>
+            </FieldGroup>
+
+            <div className="flex flex-wrap items-center gap-5">
+              <Field orientation="horizontal" className="w-fit">
+                <Checkbox
+                  id="quant-wf"
+                  checked={walkForward}
+                  onCheckedChange={(checked) => setWalkForward(checked === true)}
+                />
+                <FieldLabel htmlFor="quant-wf" className="font-normal">
+                  Rolling slices
+                </FieldLabel>
+              </Field>
+              <Field orientation="horizontal" className="w-fit">
+                <Checkbox
+                  id="quant-research-only"
+                  checked={researchNoHalt}
+                  onCheckedChange={(checked) => setResearchNoHalt(checked === true)}
+                />
+                <FieldLabel htmlFor="quant-research-only" className="font-normal">
+                  No compliance halt
+                </FieldLabel>
+              </Field>
+            </div>
+
+            {runStatus && (
+              <Alert
+                role="status"
+                variant={runStatus.ok ? 'default' : 'destructive'}
+                className={
+                  runStatus.ok
+                    ? 'border-safe-border bg-safe-surface text-safe'
+                    : 'border-destructive-border bg-destructive-surface'
+                }
+              >
+                <AlertDescription className={runStatus.ok ? 'text-safe' : undefined}>
+                  {runStatus.text}
+                </AlertDescription>
+              </Alert>
+            )}
+          </form>
+        </CardContent>
+      </Card>
 
       {liveOnline && liveRuns.length === 0 && (
-        <div className="rounded-lg border border-[var(--border-hair)] bg-[var(--bg-surface)] p-6 text-center text-sm text-[var(--ink-secondary)]">
-          No saved evaluation runs in SQLite yet. Run an evaluation above to populate out-of-sample
-          metrics and promotion gate checks.
-        </div>
+        <Card className="p-0">
+          <Empty className="py-12">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <FlaskConical aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>No runs yet</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
+        </Card>
       )}
 
       {liveOnline && liveRuns.length > 0 && (
-        <div className="rounded-lg border border-[var(--border-hair)] bg-[var(--bg-surface)]">
+        <Card className="p-0">
           <div
             tabIndex={0}
             role="region"
@@ -183,49 +353,62 @@ export function QuantLabView({
           >
             <table className="pg-table">
               <caption id="live-runs-caption" className="visually-hidden">
-                Saved Rust backtest runs from SQLite
+                Saved backtest runs
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">Run ID</th>
                   <th scope="col">Strategy</th>
                   <th scope="col">Symbols</th>
                   <th scope="col">Mode</th>
                   <th scope="col">Gate</th>
-                  <th scope="col">Timestamp (UTC)</th>
+                  <th scope="col">Date</th>
+                  <th scope="col">Details</th>
                 </tr>
               </thead>
               <tbody>
                 {liveRuns.map((run) => (
                   <tr key={run.id}>
-                    <th scope="row" className="font-num text-xs">
-                      {run.id}
-                    </th>
-                    <td>{run.strategy_id}</td>
-                    <td>{run.symbols_json}</td>
-                    <td>{run.mode}</td>
-                    <td>
-                      <span
-                        className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                          run.demo_approved
-                            ? 'border-[var(--safe-border)] bg-[var(--safe-bg)] text-[var(--safe-fg)]'
-                            : 'border-[var(--halt-border)] bg-[var(--halt-bg)] text-[var(--halt-fg)]'
-                        }`}
-                      >
-                        {run.demo_approved ? 'Demo approved' : 'Rejected'}
-                      </span>
+                    <th scope="row">{run.strategy_id}</th>
+                    <td data-label="Symbols" className="font-num text-xs">
+                      {run.symbols_json}
                     </td>
-                    <td className="font-num text-xs">{run.created_at_utc.slice(0, 19)}</td>
+                    <td data-label="Mode">{run.mode}</td>
+                    <td data-label="Gate">
+                      <SemanticBadge tone={run.demo_approved ? 'safe' : 'halt'} dot>
+                        {run.demo_approved ? 'Approved' : 'Rejected'}
+                      </SemanticBadge>
+                    </td>
+                    <td data-label="Date" className="font-num text-xs">
+                      {run.created_at_utc.slice(0, 10)}
+                    </td>
+                    <td data-label="Details">
+                      <Button size="xs" variant="outline" onClick={() => setSelectedRun(run)}>
+                        Inspect
+                      </Button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
+        </Card>
       )}
 
-      {!liveOnline && (
-        <div className="rounded-lg border border-[var(--border-hair)] bg-[var(--bg-surface)]">
+      {!liveOnline && strategies.length === 0 && (
+        <Card className="p-0">
+          <Empty className="py-12">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <FlaskConical aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>No runs loaded</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
+        </Card>
+      )}
+
+      {!liveOnline && strategies.length > 0 && (
+        <Card className="p-0">
           <div
             tabIndex={0}
             role="region"
@@ -234,18 +417,16 @@ export function QuantLabView({
           >
             <table className="pg-table">
               <caption id="quant-caption" className="visually-hidden">
-                Strategy out-of-sample walk-forward validation and survival gates
+                Sample strategies
               </caption>
               <thead>
                 <tr>
                   <th scope="col">Strategy</th>
                   <th scope="col">Instruments</th>
-                  <th scope="col">OOS trades</th>
-                  <th scope="col">IS PF</th>
-                  <th scope="col">OOS PF</th>
-                  <th scope="col">1.5x Stress PF</th>
+                  <th scope="col">Trades</th>
+                  <th scope="col">PF</th>
+                  <th scope="col">1.5x PF</th>
                   <th scope="col">Max DD</th>
-                  <th scope="col">Survival prob</th>
                   <th scope="col">Gate</th>
                 </tr>
               </thead>
@@ -254,48 +435,122 @@ export function QuantLabView({
                   <tr key={st.id}>
                     <th scope="row">{st.name}</th>
                     <td data-label="Instruments">{st.pairs}</td>
-                    <td data-label="OOS trades" className="font-num">
+                    <td data-label="Trades" className="font-num">
                       {st.oosTrades}
                     </td>
-                    <td data-label="IS PF" className="font-num">
-                      {st.inSamplePf}
-                    </td>
-                    <td data-label="OOS PF" className="font-num font-semibold">
+                    <td data-label="PF" className="font-num font-semibold">
                       {st.oosPf}
                     </td>
-                    <td data-label="1.5x Stress PF" className="font-num">
+                    <td data-label="1.5x PF" className="font-num">
                       {st.stressPf15x}
                     </td>
                     <td data-label="Max DD" className="font-num">
                       {formatPctFromFraction(st.maxTrailingDdPct, 2)}
                     </td>
-                    <td data-label="Survival prob" className="font-num">
-                      {formatPctFromFraction(st.survivalProbPct, 1)}
-                    </td>
                     <td data-label="Gate">
-                      <span
-                        className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                      <SemanticBadge
+                        tone={
                           st.gateStatus === 'demo_approved'
-                            ? 'border-[var(--safe-border)] bg-[var(--safe-bg)] text-[var(--safe-fg)]'
+                            ? 'safe'
                             : st.gateStatus === 'research'
-                              ? 'border-[var(--caution-border)] bg-[var(--caution-bg)] text-[var(--caution-fg)]'
-                              : 'border-[var(--halt-border)] bg-[var(--halt-bg)] text-[var(--halt-fg)]'
-                        }`}
+                              ? 'caution'
+                              : 'halt'
+                        }
+                        dot
                       >
                         {st.gateStatus === 'demo_approved'
-                          ? 'Demo approved'
+                          ? 'Approved'
                           : st.gateStatus === 'research'
                             ? 'Research'
                             : 'Rejected'}
-                      </span>
+                      </SemanticBadge>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
+        </Card>
       )}
+
+      <Dialog
+        open={selectedRun !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSelectedRun(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              <span>{selectedRun?.strategy_id}</span>
+              {selectedRun && (
+                <SemanticBadge tone={selectedRun.demo_approved ? 'safe' : 'halt'} dot>
+                  {selectedRun.demo_approved ? 'Approved' : 'Rejected'}
+                </SemanticBadge>
+              )}
+            </DialogTitle>
+            <DialogDescription className="font-num">
+              {selectedRun?.symbols_json} · {selectedRun?.created_at_utc.slice(0, 19)}Z
+            </DialogDescription>
+          </DialogHeader>
+
+          {parsedSelected && (
+            <div className="flex flex-col gap-3">
+              <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="rounded-lg border bg-muted/35 p-2.5">
+                  <dt className="text-[11px] text-muted-foreground">Trades</dt>
+                  <dd className="font-num text-sm font-semibold">
+                    {parsedSelected.baselineTrades ?? '—'}
+                  </dd>
+                </div>
+                <div className="rounded-lg border bg-muted/35 p-2.5">
+                  <dt className="text-[11px] text-muted-foreground">PF</dt>
+                  <dd className="font-num text-sm font-semibold">
+                    {parsedSelected.baselinePf ?? '—'}
+                  </dd>
+                </div>
+                <div className="rounded-lg border bg-muted/35 p-2.5">
+                  <dt className="text-[11px] text-muted-foreground">1.5x PF</dt>
+                  <dd className="font-num text-sm font-semibold">
+                    {parsedSelected.stressPf ?? '—'}
+                  </dd>
+                </div>
+                <div className="rounded-lg border bg-muted/35 p-2.5">
+                  <dt className="text-[11px] text-muted-foreground">Max DD</dt>
+                  <dd className="font-num text-sm font-semibold">
+                    {parsedSelected.maxDdPct
+                      ? formatPctFromFraction(parsedSelected.maxDdPct, 2)
+                      : '—'}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="flex flex-wrap gap-2">
+                {parsedSelected.validationMode && (
+                  <SemanticBadge tone="locked">{parsedSelected.validationMode}</SemanticBadge>
+                )}
+                {parsedSelected.newsUnfiltered && (
+                  <SemanticBadge tone="caution">news_unfiltered</SemanticBadge>
+                )}
+              </div>
+
+              {parsedSelected.gateReasons.length > 0 && (
+                <ul className="flex flex-col gap-1 rounded-lg border border-destructive-border bg-destructive-surface p-3 text-xs text-destructive">
+                  {parsedSelected.gateReasons.map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+              )}
+
+              <pre className="max-h-72 overflow-auto rounded-lg border bg-muted/50 p-3 font-num text-[11px] text-foreground">
+                {parsedSelected.rawPretty}
+              </pre>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

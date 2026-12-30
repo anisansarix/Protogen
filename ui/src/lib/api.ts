@@ -100,6 +100,21 @@ export interface LiveQuantRunPayload {
   research_no_halt: boolean;
 }
 
+export interface LiveAccountDto {
+  id: string;
+  name: string;
+  firm: string;
+  program_type: string;
+  firm_profile_id: string;
+  execution_mode: string;
+  mt5_login: number;
+  mt5_server: string;
+  reset_timezone: string;
+  initial_balance: string;
+  broker_kind: string;
+  account_phase: string;
+}
+
 export interface LiveAttributionRowDto {
   bucket: string;
   trades: number;
@@ -154,6 +169,12 @@ export async function fetchServerHealth(
     bridgeStatus: d.bridge_status,
     newsStatus: d.news_status,
   };
+}
+
+export async function fetchLiveAccounts(
+  signal?: AbortSignal,
+): Promise<LiveAccountDto[] | null> {
+  return getEnvelopeData<LiveAccountDto[]>('/api/v1/accounts', signal);
 }
 
 export async function fetchLiveCompliance(

@@ -1,3 +1,17 @@
+import { ArrowRight } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Separator } from '@/components/ui/separator';
+import { ExposureMatrix } from '@/components/ExposureMatrix';
+import { LucidComplianceCards } from '@/components/LucidComplianceCards';
+import { MeterBar } from '@/components/MeterBar';
+import { PhaseBadge, SemanticBadge, StatusBadge } from '@/components/StatusBadge';
 import {
   formatContracts,
   formatLots,
@@ -5,11 +19,8 @@ import {
   formatUsd,
   gaugeWidthPct,
   isFuturesAccount,
-} from '../lib/format';
-import type { AccountSummary, NewsBlackoutItem, SignalTicketItem } from '../types/domain';
-import { ExposureMatrix } from '../components/ExposureMatrix';
-import { LucidComplianceCards } from '../components/LucidComplianceCards';
-import { BrokerBadge, PhaseBadge, StatusBadge } from '../components/StatusBadge';
+} from '@/lib/format';
+import type { AccountSummary, NewsBlackoutItem, SignalTicketItem } from '@/types/domain';
 
 interface CommandCenterViewProps {
   account: AccountSummary;
@@ -24,8 +35,6 @@ export function CommandCenterView({
   account,
   news,
   tickets,
-  bridgeConnected,
-  isPreview,
   onNavigateSignals,
 }: CommandCenterViewProps) {
   const isFutures = isFuturesAccount(account);
@@ -36,286 +45,225 @@ export function CommandCenterView({
     100,
     (account.qualifyingDays / Math.max(1, account.requiredQualifyingDays)) * 100,
   );
-  const accountTickets = tickets.filter((t) => t.accountId === account.id);
-  const pendingTickets = accountTickets.filter((t) => t.status === 'pending');
+  const pendingTickets = tickets.filter(
+    (t) => t.accountId === account.id && t.status === 'pending',
+  );
   const newsAllowed = account.newsBlackoutEnabled === false;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+    <div className="flex flex-col gap-5">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 id="main-heading" tabIndex={-1} className="text-2xl font-semibold tracking-tight">
+            <h1
+              id="main-heading"
+              tabIndex={-1}
+              className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+            >
               {account.name}
             </h1>
             <PhaseBadge programType={account.programType} />
-            <BrokerBadge
-              brokerKind={account.brokerKind}
-              bridgeConnected={bridgeConnected}
-              isPreview={isPreview}
-            />
           </div>
-          <p className="mt-0.5 text-sm text-[var(--ink-secondary)]">
-            {account.firm} | {account.mt5Server}
-            {isFutures
-              ? ` | Account ${account.accountLabel ?? account.id}`
-              : ` | Login ${account.mt5Login}`}{' '}
-            | Reset {account.resetTimezone}
-            {isFutures ? ' (18:00 ET reopen)' : ' (00:00 UTC+3)'}
-          </p>
+          <span className="text-xs text-muted-foreground">
+            {account.firm} · {account.mt5Server}
+          </span>
         </div>
+
         <div className="flex items-center gap-3">
-          <div className="text-right">
-            <div className="text-xs text-[var(--ink-secondary)]">
-              {isFutures ? 'Equity (closed ' + formatUsd(account.balance) + ')' : 'Floating equity'}
-            </div>
-            <div className="font-num text-xl font-semibold text-[var(--ink-primary)]">
+          <div className="flex flex-col items-end">
+            <span className="text-[11px] text-muted-foreground">Equity</span>
+            <span className="font-num text-xl font-semibold tracking-tight text-foreground">
               {formatUsd(account.equity)}
-            </div>
+            </span>
           </div>
+          <Separator orientation="vertical" className="h-8" />
           <StatusBadge status={account.status} />
         </div>
-      </div>
+      </header>
 
-      {/* Compliance Buffer Gauges: Lucid Futures vs FX FundingPips */}
       {isFutures ? (
         <LucidComplianceCards account={account} />
       ) : (
         <section
           aria-label="Compliance buffer gauges"
-          className="grid gap-px overflow-hidden rounded-lg border border-[var(--border-hair)] bg-[var(--border-hair)] md:grid-cols-2 xl:grid-cols-4"
+          className="grid gap-px overflow-hidden rounded-lg border bg-border md:grid-cols-2 xl:grid-cols-4"
         >
-          <div className="bg-[var(--bg-surface)] p-4">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-sm font-medium text-[var(--ink-secondary)]">Daily loss used</span>
-              <span className="font-num text-sm font-semibold text-[var(--ink-primary)]">
-                {formatUsd(account.dailyLossUsedUsd)} / {formatUsd(account.dailyLossLimitUsd)}
+          <div className="flex flex-col gap-2 bg-card p-4">
+            <span className="text-xs text-muted-foreground">Daily loss</span>
+            <div className="flex items-baseline gap-1.5 font-num">
+              <span className="text-xl font-semibold tracking-tight text-foreground">
+                {formatUsd(account.dailyLossUsedUsd)}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                / {formatUsd(account.dailyLossLimitUsd)}
               </span>
             </div>
-            <div className="relative mt-3 h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-              <div
-                className="h-full rounded-full bg-[var(--safe-fg)]"
-                style={{ width: `${dailyPct}%` }}
-              />
-              <span
-                className="absolute inset-y-0 w-0.5 bg-[var(--caution-fg)]"
-                style={{
-                  left: `${gaugeWidthPct(
-                    String(Number(account.sodEquity) * Number(account.dailyLossEntryHaltPct)),
-                    account.dailyLossLimitUsd,
-                  )}%`,
-                }}
-                title={`Entry halt at ${formatPctFromFraction(account.dailyLossEntryHaltPct, 1)}`}
-                aria-hidden="true"
-              />
-              <span
-                className="absolute inset-y-0 w-0.5 bg-[var(--halt-fg)]"
-                style={{
-                  left: `${gaugeWidthPct(
-                    String(Number(account.sodEquity) * Number(account.dailyLossFlattenPct)),
-                    account.dailyLossLimitUsd,
-                  )}%`,
-                }}
-                title={`Emergency flatten at ${formatPctFromFraction(account.dailyLossFlattenPct, 1)}`}
-                aria-hidden="true"
-              />
-            </div>
-            <p className="mt-2 text-xs text-[var(--ink-secondary)]">
-              Entry halt at {formatPctFromFraction(account.dailyLossEntryHaltPct, 1)} | Flatten at{' '}
-              {formatPctFromFraction(account.dailyLossFlattenPct, 1)}
-            </p>
+            <MeterBar
+              valuePct={dailyPct}
+              tone={dailyPct >= 75 ? 'halt' : dailyPct >= 50 ? 'caution' : 'safe'}
+              label="Daily loss limit usage"
+            />
           </div>
 
-          <div className="bg-[var(--bg-surface)] p-4">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-sm font-medium text-[var(--ink-secondary)]">
-                Trailing drawdown
-              </span>
-              <span className="font-num text-sm font-semibold text-[var(--ink-primary)]">
-                {formatUsd(account.overallDdUsedUsd)} / {formatUsd(account.overallDdLimitUsd)}
+          <div className="flex flex-col gap-2 bg-card p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">Trailing DD</span>
+              <span className="font-num text-[11px] text-muted-foreground">
+                {account.trailingLocked ? 'Locked' : formatUsd(account.trailingFloor)}
               </span>
             </div>
-            <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-              <div
-                className="h-full rounded-full bg-[var(--accent-brand)]"
-                style={{ width: `${overallPct}%` }}
-              />
+            <div className="flex items-baseline gap-1.5 font-num">
+              <span className="text-xl font-semibold tracking-tight text-foreground">
+                {formatUsd(account.overallDdUsedUsd)}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                / {formatUsd(account.overallDdLimitUsd)}
+              </span>
             </div>
-            <p className="mt-2 text-xs text-[var(--ink-secondary)]">
-              Floor {formatUsd(account.trailingFloor)} (
-              {account.trailingLocked ? 'Locked at initial' : 'Trailing'})
-            </p>
+            <MeterBar
+              valuePct={overallPct}
+              tone={overallPct >= 75 ? 'halt' : overallPct >= 50 ? 'caution' : 'chart'}
+              label="Trailing drawdown usage"
+            />
           </div>
 
-          <div className="bg-[var(--bg-surface)] p-4">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-sm font-medium text-[var(--ink-secondary)]">
-                Daily profit lock
-              </span>
-              <span className="font-num text-sm font-semibold text-[var(--ink-primary)]">
-                {formatUsd(account.todayProfitUsd, true)} / {formatUsd(account.dailyProfitCapUsd)}
+          <div className="flex flex-col gap-2 bg-card p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">Profit lock</span>
+              <span className="font-num text-[11px] text-muted-foreground">
+                Best {formatPctFromFraction(account.bestDaySharePct, 0)}
               </span>
             </div>
-            <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-              <div
-                className={`h-full rounded-full ${
-                  account.dailyProfitLocked ? 'bg-[var(--locked-fg)]' : 'bg-[var(--safe-fg)]'
-                }`}
-                style={{ width: `${profitLockPct}%` }}
-              />
+            <div className="flex items-baseline gap-1.5 font-num">
+              <span className="text-xl font-semibold tracking-tight text-foreground">
+                {formatUsd(account.todayProfitUsd, true)}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                / {formatUsd(account.dailyProfitCapUsd)}
+              </span>
             </div>
-            <p className="mt-2 text-xs text-[var(--ink-secondary)]">
-              Best day share {formatPctFromFraction(account.bestDaySharePct, 1)} (cap{' '}
-              {formatPctFromFraction(account.maxDaySharePct, 0)})
-            </p>
+            <MeterBar
+              valuePct={profitLockPct}
+              tone={account.dailyProfitLocked ? 'locked' : 'primary'}
+              label="Daily profit lock usage"
+            />
           </div>
 
-          <div className="bg-[var(--bg-surface)] p-4">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-sm font-medium text-[var(--ink-secondary)]">Qualifying days</span>
-              <span className="font-num text-sm font-semibold text-[var(--ink-primary)]">
-                {account.qualifyingDays} / {account.requiredQualifyingDays}
-              </span>
+          <div className="flex flex-col gap-2 bg-card p-4">
+            <span className="text-xs text-muted-foreground">Qualifying days</span>
+            <div className="font-num text-xl font-semibold tracking-tight text-foreground">
+              {account.qualifyingDays} / {account.requiredQualifyingDays}
             </div>
-            <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-              <div
-                className="h-full rounded-full bg-[var(--safe-fg)]"
-                style={{ width: `${qualifyingPct}%` }}
-              />
-            </div>
-            <p className="mt-2 text-xs text-[var(--ink-secondary)]">
-              Minimum {formatUsd(account.minDayProfitUsd)} per day (0.25%)
-            </p>
+            <MeterBar
+              valuePct={qualifyingPct}
+              tone="safe"
+              label="Qualifying trading days progress"
+            />
           </div>
         </section>
       )}
 
-      <div className="grid gap-5 xl:grid-cols-3">
+      <div className="grid gap-4 xl:grid-cols-3">
         <div className="xl:col-span-2">
           <ExposureMatrix account={account} />
         </div>
 
-        <section className="rounded-lg border border-[var(--border-hair)] bg-[var(--bg-surface)] p-5">
-          <h2 className="text-base font-semibold text-[var(--ink-primary)]">
-            {newsAllowed ? 'CME Session & News Policy' : 'News blackouts'}
-          </h2>
-          {newsAllowed ? (
-            <div className="mt-3 space-y-3 text-sm text-[var(--ink-secondary)]">
-              <div className="rounded-md border border-[var(--safe-border)] bg-[var(--safe-bg)] p-3 text-xs text-[var(--safe-fg)]">
-                <strong className="font-semibold">News trading allowed:</strong> Stale or missing FX
-                news calendars never block new entries on {account.name}.
-              </div>
-              <dl className="space-y-1.5 rounded-md border border-[var(--border-hair)] bg-[#fafbfc] p-3 text-xs">
+        <Card>
+          <CardHeader>
+            <CardTitle>{newsAllowed ? 'Session times' : 'News'}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {newsAllowed ? (
+              <dl className="flex flex-col gap-2 text-xs">
                 <div className="flex justify-between gap-2">
-                  <dt>RTH session</dt>
-                  <dd className="font-num font-medium text-[var(--ink-primary)]">09:30 – 16:00 ET</dd>
+                  <dt className="text-muted-foreground">RTH</dt>
+                  <dd className="font-num font-medium">09:30 – 16:00 ET</dd>
                 </div>
+                <Separator />
                 <div className="flex justify-between gap-2">
-                  <dt>Entry halt</dt>
-                  <dd className="font-num font-medium text-[var(--ink-primary)]">16:30 ET</dd>
+                  <dt className="text-muted-foreground">Entry halt</dt>
+                  <dd className="font-num font-medium">16:30 ET</dd>
                 </div>
+                <Separator />
                 <div className="flex justify-between gap-2">
-                  <dt>Auto-flat (engine)</dt>
-                  <dd className="font-num font-medium text-[var(--ink-primary)]">16:40 ET</dd>
+                  <dt className="text-muted-foreground">Auto-flat</dt>
+                  <dd className="font-num font-medium">16:40 ET</dd>
                 </div>
+                <Separator />
                 <div className="flex justify-between gap-2">
-                  <dt>Firm flat cutoff</dt>
-                  <dd className="font-num font-medium text-[var(--ink-primary)]">16:45 ET</dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt>Globex reopen</dt>
-                  <dd className="font-num font-medium text-[var(--ink-primary)]">18:00 ET</dd>
+                  <dt className="text-muted-foreground">Reopen</dt>
+                  <dd className="font-num font-medium">18:00 ET</dd>
                 </div>
               </dl>
-            </div>
-          ) : (
-            <ul className="mt-3 space-y-2.5">
-              {news.map((item) => (
-                <li
-                  key={item.id}
-                  className={`rounded-md border p-3 text-sm ${
-                    item.activeNow
-                      ? 'border-[var(--halt-border)] bg-[var(--halt-bg)]'
-                      : 'border-[var(--border-hair)] bg-[#fafbfc]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[var(--ink-primary)]">
+            ) : news.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No blackout events loaded.</p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {news.map((item) => (
+                  <li
+                    key={item.id}
+                    className={
+                      item.activeNow
+                        ? 'flex items-center justify-between gap-2 rounded-md border border-destructive-border bg-destructive-surface px-3 py-2 text-xs'
+                        : 'flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2 text-xs'
+                    }
+                  >
+                    <span className="truncate font-medium text-foreground">
                       {item.currency} {item.title}
                     </span>
-                    {item.activeNow && (
-                      <span className="rounded bg-[var(--halt-fg)] px-1.5 py-0.5 text-xs font-semibold text-white">
-                        Active
+                    {item.activeNow ? (
+                      <SemanticBadge tone="halt">Active</SemanticBadge>
+                    ) : (
+                      <span className="shrink-0 font-num text-[11px] text-muted-foreground">
+                        {item.eventTimeUtc.slice(11, 16)}Z
                       </span>
                     )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Pending signals</CardTitle>
+          <CardAction>
+            <Button variant="outline" size="sm" onClick={onNavigateSignals}>
+              View desk ({pendingTickets.length})
+              <ArrowRight data-icon="inline-end" aria-hidden="true" />
+            </Button>
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          {pendingTickets.length === 0 ? (
+            <p className="text-xs text-muted-foreground">No pending signals.</p>
+          ) : (
+            <ul className="flex flex-col divide-y">
+              {pendingTickets.map((ticket) => (
+                <li
+                  key={ticket.id}
+                  className="flex items-center justify-between gap-3 py-2.5 text-xs first:pt-0 last:pb-0"
+                >
+                  <div className="flex items-center gap-2">
+                    <SemanticBadge tone={ticket.direction === 'long' ? 'safe' : 'halt'}>
+                      {ticket.direction === 'long' ? 'Long' : 'Short'}
+                    </SemanticBadge>
+                    <span className="font-medium text-foreground">{ticket.symbol}</span>
                   </div>
-                  <div className="mt-1 font-num text-xs text-[var(--ink-secondary)]">
-                    {item.windowLabel}
-                  </div>
-                  <div className="mt-1 text-xs text-[var(--ink-secondary)]">
-                    Blocks: {item.affectedPairs.join(', ')}
-                  </div>
+                  <span className="font-num font-medium text-foreground">
+                    {ticket.assetClass === 'futures'
+                      ? `${formatContracts(ticket.finalLotSize)} ct`
+                      : `${formatLots(ticket.finalLotSize)} lots`}{' '}
+                    · {formatUsd(ticket.actualRiskUsd)}
+                  </span>
                 </li>
               ))}
             </ul>
           )}
-        </section>
-      </div>
-
-      <section className="rounded-lg border border-[var(--border-hair)] bg-[var(--bg-surface)] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-[var(--ink-primary)]">Action queue</h2>
-          <button
-            type="button"
-            onClick={onNavigateSignals}
-            className="rounded-md border border-[var(--border-hair)] bg-[var(--bg-surface)] px-3 py-1.5 text-sm font-medium text-[var(--accent-brand)] hover:bg-[var(--accent-brand-soft)]"
-          >
-            Open Signal Desk ({pendingTickets.length} pending)
-          </button>
-        </div>
-        {pendingTickets.length === 0 ? (
-          <p className="mt-3 text-sm text-[var(--ink-secondary)]">
-            No pending tickets for this account.
-          </p>
-        ) : (
-          <ul className="mt-3 divide-y divide-[#e5e9f0]">
-            {pendingTickets.map((ticket) => {
-              const isFutTicket = ticket.assetClass === 'futures';
-              return (
-                <li
-                  key={ticket.id}
-                  className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
-                >
-                  <div>
-                    <span className="font-semibold text-[var(--ink-primary)]">
-                      {ticket.direction === 'long' ? 'Long' : 'Short'} {ticket.symbol}
-                    </span>
-                    <span className="ml-2 text-xs text-[var(--ink-secondary)]">
-                      {ticket.strategyId}
-                    </span>
-                    <div className="mt-0.5 text-xs text-[var(--ink-secondary)]">
-                      {ticket.newsStatus === 'blocked' ? ticket.newsNote : ticket.consistencyImpactNote}
-                    </div>
-                  </div>
-                  <div className="text-right font-num text-xs">
-                    <div className="font-semibold text-[var(--ink-primary)]">
-                      {isFutTicket
-                        ? `${formatContracts(ticket.finalLotSize)} ct (${formatUsd(ticket.actualRiskUsd)})`
-                        : `${formatLots(ticket.finalLotSize)} lots (${formatUsd(ticket.actualRiskUsd)})`}
-                    </div>
-                    <div className="text-[var(--ink-secondary)]">
-                      R:R {ticket.rewardToRisk}
-                      {ticket.estimatedRtFeesUsd
-                        ? ` · RT fees ${formatUsd(ticket.estimatedRtFeesUsd)}`
-                        : ''}
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+        </CardContent>
+      </Card>
     </div>
   );
 }

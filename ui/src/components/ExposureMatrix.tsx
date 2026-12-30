@@ -1,11 +1,19 @@
 import { AlertTriangle, Ban, ShieldCheck } from 'lucide-react';
-import { CORRELATION_GROUP_ORDER, CURRENCY_ORDER } from '../data/sampleState';
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { MeterBar } from '@/components/MeterBar';
+import { CORRELATION_GROUP_ORDER, CURRENCY_ORDER } from '@/data/sampleState';
 import {
   correlationGroupLabel,
   formatPctFromFraction,
   isFuturesAccount,
-} from '../lib/format';
-import type { AccountSummary, CorrelationGroup } from '../types/domain';
+} from '@/lib/format';
+import type { AccountSummary, CorrelationGroup } from '@/types/domain';
 
 interface ExposureMatrixProps {
   account: AccountSummary;
@@ -27,22 +35,19 @@ export function ExposureMatrix({ account }: ExposureMatrixProps) {
       blockedGroups.has(g),
   );
 
-  return (
-    <div className="space-y-4">
-      {isFutures && (
-        <section className="rounded-lg border border-[var(--border-hair)] bg-[var(--bg-surface)] p-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-base font-semibold text-[var(--ink-primary)]">
-              Correlation-group exposure &amp; anti-hedging
-            </h2>
-            <span className="text-xs text-[var(--ink-secondary)]">
-              Group cap: {formatPctFromFraction(account.maxGroupRiskPct ?? account.maxCurrencyExposurePct)} | Total cap:{' '}
-              {formatPctFromFraction(account.maxTotalOpenRiskPct)} | Open:{' '}
-              {account.openPositionsCount}/{account.maxOpenPositions}
+  if (isFutures) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Exposure</CardTitle>
+          <CardAction>
+            <span className="font-num text-xs text-muted-foreground">
+              {account.openPositionsCount}/{account.maxOpenPositions} open
             </span>
-          </div>
-
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-2 sm:grid-cols-2">
             {visibleGroups.map((group) => {
               const entry = byGroup[group];
               const totalPct = entry ? Number(entry.totalRiskPct) : 0;
@@ -50,159 +55,108 @@ export function ExposureMatrix({ account }: ExposureMatrixProps) {
               const isBlocked = blockedGroups.has(group) || entry?.blocked === true;
               const staleAlert = entry?.staleSiblingAlert ?? null;
               const openDirs = entry?.openDirections ?? [];
-              const symbols = entry?.symbols ?? [];
 
               return (
                 <div
                   key={group}
-                  className={`rounded-md border p-3.5 ${
+                  className={
                     staleAlert
-                      ? 'border-[var(--halt-border)] bg-[var(--halt-bg)]'
+                      ? 'flex flex-col gap-1.5 rounded-lg border border-destructive-border bg-destructive-surface p-3'
                       : isBlocked
-                        ? 'border-[var(--caution-border)] bg-[var(--caution-bg)]'
-                        : 'border-[var(--border-hair)] bg-[#fafbfc]'
-                  }`}
+                        ? 'flex flex-col gap-1.5 rounded-lg border border-caution-border bg-caution-surface p-3'
+                        : 'flex flex-col gap-1.5 rounded-lg border bg-muted/30 p-3'
+                  }
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--ink-primary)]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
                       {staleAlert ? (
-                        <AlertTriangle
-                          className="h-3.5 w-3.5 text-[var(--halt-fg)]"
-                          aria-hidden="true"
-                        />
+                        <AlertTriangle className="size-3.5 text-destructive" aria-hidden="true" />
                       ) : isBlocked ? (
-                        <Ban
-                          className="h-3.5 w-3.5 text-[var(--caution-fg)]"
-                          aria-hidden="true"
-                        />
+                        <Ban className="size-3.5 text-caution" aria-hidden="true" />
                       ) : (
-                        <ShieldCheck
-                          className="h-3.5 w-3.5 text-[var(--safe-fg)]"
-                          aria-hidden="true"
-                        />
+                        <ShieldCheck className="size-3.5 text-safe" aria-hidden="true" />
                       )}
-                      <span>{correlationGroupLabel(group)}</span>
-                    </div>
-                    <span className="font-num text-xs font-semibold text-[var(--ink-primary)]">
-                      {formatPctFromFraction(entry?.totalRiskPct ?? '0.0000', 2)} (
-                      {entry?.microEquivalents ?? 0} μeq)
+                      {correlationGroupLabel(group)}
+                    </span>
+                    <span className="font-num text-xs font-medium text-foreground">
+                      {formatPctFromFraction(entry?.totalRiskPct ?? '0.0000', 2)}
                     </span>
                   </div>
-
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-                    <div
-                      className={`h-full rounded-full ${
-                        staleAlert
-                          ? 'bg-[var(--halt-fg)]'
-                          : isBlocked
-                            ? 'bg-[var(--caution-fg)]'
-                            : 'bg-[var(--safe-fg)]'
-                      }`}
-                      style={{ width: `${widthPct}%` }}
-                    />
-                  </div>
-
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-secondary)]">
-                    <span className="font-num">
-                      Long {formatPctFromFraction(entry?.longRiskPct ?? '0.0000', 2)} | Short{' '}
-                      {formatPctFromFraction(entry?.shortRiskPct ?? '0.0000', 2)}
-                    </span>
-                    <span>
-                      {openDirs.length > 0
-                        ? `${openDirs.map((d) => d.toUpperCase()).join('/')} ${symbols.length > 0 ? `(${symbols.join(', ')})` : ''}`
-                        : 'Flat'}
-                    </span>
-                  </div>
-
-                  {entry?.blockReason && (
-                    <p className="mt-2 text-xs font-medium text-[var(--caution-fg)]">
-                      {entry.blockReason}
-                    </p>
-                  )}
-                  {staleAlert && (
-                    <p className="mt-1 text-xs font-semibold text-[var(--halt-fg)]">
-                      {staleAlert}
-                    </p>
-                  )}
+                  <MeterBar
+                    size="sm"
+                    valuePct={widthPct}
+                    tone={staleAlert ? 'halt' : isBlocked ? 'caution' : 'safe'}
+                    label={`${correlationGroupLabel(group)} risk`}
+                  />
+                  <span className="text-[11px] text-muted-foreground">
+                    {openDirs.length > 0 ? openDirs.join('/').toUpperCase() : 'Flat'}
+                    {entry?.microEquivalents ? ` · ${entry.microEquivalents} μeq` : ''}
+                  </span>
                 </div>
               );
             })}
           </div>
+        </CardContent>
+      </Card>
+    );
+  }
 
-          {account.antiHedgingNotes && account.antiHedgingNotes.length > 0 && (
-            <ul className="mt-3 space-y-1 border-t border-[#e5e9f0] pt-3 text-xs text-[var(--ink-secondary)]">
-              {account.antiHedgingNotes.map((note) => (
-                <li key={note}>• {note}</li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Currency exposure</CardTitle>
+        <CardAction>
+          <span className="font-num text-xs text-muted-foreground">
+            {account.openPositionsCount}/{account.maxOpenPositions} open · cap{' '}
+            {formatPctFromFraction(account.maxCurrencyExposurePct)}
+          </span>
+        </CardAction>
+      </CardHeader>
+      <CardContent>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {CURRENCY_ORDER.map((currency) => {
+            const raw = account.netExposureByCurrency[currency];
+            const num = Number(raw);
+            const absRatio =
+              currencyCap > 0 ? Math.min(100, (Math.abs(num) / currencyCap) * 100) : 0;
+            const isHigh = currencyCap > 0 && Math.abs(num) >= currencyCap * 0.8;
 
-      {!isFutures && (
-        <section className="rounded-lg border border-[var(--border-hair)] bg-[var(--bg-surface)] p-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-base font-semibold text-[var(--ink-primary)]">
-              Net currency exposure
-            </h2>
-            <span className="text-xs text-[var(--ink-secondary)]">
-              Cap per currency: {formatPctFromFraction(account.maxCurrencyExposurePct)} | Open:{' '}
-              {account.openPositionsCount}/{account.maxOpenPositions}
-            </span>
-          </div>
-
-          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-            {CURRENCY_ORDER.map((currency) => {
-              const raw = account.netExposureByCurrency[currency];
-              const num = Number(raw);
-              const absRatio =
-                currencyCap > 0 ? Math.min(100, (Math.abs(num) / currencyCap) * 100) : 0;
-              const isHigh = currencyCap > 0 && Math.abs(num) >= currencyCap * 0.8;
-              const isFlat = num === 0;
-
-              return (
-                <div
-                  key={currency}
-                  className={`rounded-md border px-3 py-2.5 ${
-                    isHigh
-                      ? 'border-[var(--caution-border)] bg-[var(--caution-bg)]'
-                      : 'border-[var(--border-hair)] bg-[#fafbfc]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-[var(--ink-primary)]">{currency}</span>
-                    <span
-                      className={`font-num font-medium ${
-                        isFlat
-                          ? 'text-[var(--ink-muted)]'
-                          : num > 0
-                            ? 'text-[var(--safe-fg)]'
-                            : 'text-[var(--halt-fg)]'
-                      }`}
-                    >
-                      {formatPctFromFraction(raw, 2, true)}
-                    </span>
-                  </div>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-                    <div
-                      className={`h-full rounded-full ${
-                        isHigh
-                          ? 'bg-[var(--caution-fg)]'
-                          : num > 0
-                            ? 'bg-[var(--safe-fg)]'
-                            : num < 0
-                              ? 'bg-[var(--halt-fg)]'
-                              : 'bg-transparent'
-                      }`}
-                      style={{ width: `${absRatio}%` }}
-                    />
-                  </div>
+            return (
+              <div
+                key={currency}
+                className={
+                  isHigh
+                    ? 'flex flex-col gap-1.5 rounded-lg border border-caution-border bg-caution-surface px-3 py-2'
+                    : 'flex flex-col gap-1.5 rounded-lg border bg-muted/30 px-3 py-2'
+                }
+              >
+                <div className="flex items-center justify-between gap-1 text-xs">
+                  <span className="font-medium text-foreground">{currency}</span>
+                  <span
+                    className={
+                      num === 0
+                        ? 'font-num text-muted-foreground'
+                        : num > 0
+                          ? 'font-num font-medium text-safe'
+                          : 'font-num font-medium text-destructive'
+                    }
+                  >
+                    {formatPctFromFraction(raw, 2, true)}
+                  </span>
                 </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-    </div>
+                <MeterBar
+                  size="sm"
+                  valuePct={absRatio}
+                  tone={
+                    isHigh ? 'caution' : num > 0 ? 'safe' : num < 0 ? 'halt' : 'transparent'
+                  }
+                  label={`${currency} exposure`}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </CardContent>
+    </Card>
   );
 }

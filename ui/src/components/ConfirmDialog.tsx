@@ -1,4 +1,14 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useRef } from 'react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -12,8 +22,8 @@ interface ConfirmDialogProps {
 }
 
 /**
- * Native modal `<dialog>` wrapper for kill switches and manual operator confirmations.
- * Uses `showModal()`, resets `returnValue` on close, and puts `autofocus` on the safe Cancel action.
+ * Accessible confirmation modal built on shadcn/ui AlertDialog (Base UI).
+ * Focuses the safe Cancel action when opened for destructive confirmations.
  */
 export function ConfirmDialog({
   open,
@@ -25,71 +35,41 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  const descId = useId();
+  const cancelRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) {
-      return;
+    if (open && destructive) {
+      const id = window.requestAnimationFrame(() => cancelRef.current?.focus());
+      return () => window.cancelAnimationFrame(id);
     }
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
-  function handleClose() {
-    const dialog = dialogRef.current;
-    const result = dialog?.returnValue ?? '';
-    if (dialog) {
-      dialog.returnValue = '';
-    }
-    if (result === 'confirm') {
-      onConfirm();
-    } else {
-      onCancel();
-    }
-  }
+  }, [open, destructive]);
 
   return (
-    <dialog
-      ref={dialogRef}
-      aria-labelledby={titleId}
-      aria-describedby={descId}
-      onClose={handleClose}
+    <AlertDialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          onCancel();
+        }
+      }}
     >
-      <div className="p-6">
-        <h2 id={titleId} className="text-lg font-semibold text-[var(--ink-primary)]">
-          {title}
-        </h2>
-        <p id={descId} className="mt-2 text-sm text-[var(--ink-secondary)]">
-          {description}
-        </p>
-        <form method="dialog" className="mt-6 flex justify-end gap-2.5">
-          <button
-            type="submit"
-            value="cancel"
-            autoFocus
-            className="rounded-md border border-[var(--border-hair)] bg-[var(--bg-surface)] px-4 py-2 text-sm font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
-          >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel ref={cancelRef} onClick={onCancel}>
             {cancelLabel}
-          </button>
-          <button
-            type="submit"
-            value="confirm"
-            className={`rounded-md px-4 py-2 text-sm font-semibold text-white ${
-              destructive
-                ? 'bg-[var(--halt-fg)] hover:opacity-90'
-                : 'bg-[var(--accent-brand)] hover:opacity-90'
-            }`}
+          </AlertDialogCancel>
+          <AlertDialogAction
+            variant={destructive ? 'destructive' : 'default'}
+            onClick={onConfirm}
           >
             {confirmLabel}
-          </button>
-        </form>
-      </div>
-    </dialog>
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
