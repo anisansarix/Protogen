@@ -13,7 +13,8 @@ pub mod store_v2;
 
 pub use api::{
     validate_loopback_bind, ApiEnvelope, HealthDto, KillSwitchRequest, ServerError, API_ROUTES,
-    DEFAULT_BIND_HOST, DEFAULT_PORT, INITIAL_MIGRATION_SQL, MIGRATION_V2_SQL,
+    DEFAULT_BIND_HOST, DEFAULT_PORT, INITIAL_MIGRATION_SQL, MIGRATION_V2_SQL, MIGRATION_V3_SQL,
+    MIGRATION_V3_VERSION,
 };
 pub use bridge_task::{spawn_demo_bridge_loop, BridgeRunnerConfig};
 pub use compliance_view::{build_compliance_summary, AccountComplianceSummaryDto};

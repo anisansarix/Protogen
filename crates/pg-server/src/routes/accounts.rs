@@ -6,7 +6,7 @@ use axum::response::Response;
 use axum::Json;
 use chrono::Utc;
 use pg_compliance::AccountComplianceState;
-use pg_core::OpenPosition;
+use pg_core::{BrokerKind, OpenPosition, ProgramType};
 use pg_engine::StateStore;
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -15,7 +15,57 @@ use crate::api::KillSwitchRequest;
 use crate::compliance_view::build_compliance_summary;
 use crate::routes::{err_response, ok_response};
 use crate::sqlite_store::StoredAccountRecord;
-use crate::state::AppState;
+use crate::state::{qualifying_threshold_usd, AppState};
+
+fn broker_kind_str(kind: BrokerKind) -> &'static str {
+    match kind {
+        BrokerKind::Mt5 => "mt5",
+        BrokerKind::Nt8 => "nt8",
+        BrokerKind::Sim => "sim",
+    }
+}
+
+fn program_type_str(pt: ProgramType) -> &'static str {
+    match pt {
+        ProgramType::Instant => "instant",
+        ProgramType::OneStep => "one_step",
+        ProgramType::TwoStep => "two_step",
+        ProgramType::FuturesEval => "futures_eval",
+        ProgramType::FuturesFunded => "futures_funded",
+    }
+}
+
+/// Request payload for `POST /api/v1/accounts`.
+/// `firm_profile_id` is `Option<String>` so omitting it returns an explicit HTTP 400.
+#[derive(Debug, Deserialize)]
+pub struct CreateAccountRequest {
+    /// Unique account identifier.
+    pub id: Option<String>,
+    /// Human-readable display name.
+    pub name: String,
+    /// Prop firm name.
+    pub firm: String,
+    /// Program structure (defaults from the explicitly linked profile).
+    pub program_type: Option<String>,
+    /// Required linked TOML firm profile ID.
+    pub firm_profile_id: Option<String>,
+    /// Execution mode (`signal_only`, `demo`, `live`).
+    pub execution_mode: String,
+    /// Bound MT5 account login (defaults to 0).
+    #[serde(default)]
+    pub mt5_login: i64,
+    /// Bound MT5 broker server name (defaults to empty).
+    #[serde(default)]
+    pub mt5_server: String,
+    /// Firm reset timezone (defaults from the explicitly linked profile).
+    pub reset_timezone: Option<String>,
+    /// Starting balance string (defaults from the explicitly linked profile).
+    pub initial_balance: Option<String>,
+    /// Execution bridge backend (`mt5`, `nt8`, `sim`; defaults from profile).
+    pub broker_kind: Option<String>,
+    /// Account phase label (defaults from `program_type`).
+    pub account_phase: Option<String>,
+}
 
 /// Partial update payload for `PATCH /api/v1/accounts/:account_id`.
 #[derive(Debug, Deserialize)]
@@ -28,6 +78,10 @@ pub struct PatchAccountRequest {
     pub mt5_login: Option<i64>,
     /// Updated MT5 broker server.
     pub mt5_server: Option<String>,
+    /// Updated bridge backend kind (`mt5`, `nt8`, `sim`).
+    pub broker_kind: Option<String>,
+    /// Updated account phase label.
+    pub account_phase: Option<String>,
 }
 
 /// `GET /api/v1/accounts`
@@ -44,25 +98,91 @@ pub async fn list_accounts(State(state): State<AppState>) -> Response {
 /// `POST /api/v1/accounts`
 pub async fn create_account(
     State(state): State<AppState>,
-    Json(record): Json<StoredAccountRecord>,
+    Json(req): Json<CreateAccountRequest>,
 ) -> Response {
-    let profile = match state.load_firm_profile(&record.firm_profile_id) {
+    let Some(account_id) = req.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return err_response(StatusCode::BAD_REQUEST, "id is required");
+    };
+    let Some(firm_profile_id) = req
+        .firm_profile_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return err_response(StatusCode::BAD_REQUEST, "firm_profile_id is required");
+    };
+    let profile = match state.load_firm_profile(firm_profile_id) {
         Ok(p) => p,
         Err(err) => {
             return err_response(
                 StatusCode::BAD_REQUEST,
-                format!(
-                    "unknown firm_profile_id '{}': {err}",
-                    record.firm_profile_id
-                ),
+                format!("unknown firm_profile_id '{firm_profile_id}': {err}"),
             );
         }
     };
+
+    let program_type = req
+        .program_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| program_type_str(profile.program_type))
+        .to_owned();
+    let broker_kind = req
+        .broker_kind
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| broker_kind_str(profile.broker_kind))
+        .to_ascii_lowercase();
+    if !matches!(broker_kind.as_str(), "mt5" | "nt8" | "sim") {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            format!("invalid broker_kind '{broker_kind}' (expected mt5, nt8, or sim)"),
+        );
+    }
+    let account_phase = req
+        .account_phase
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&program_type)
+        .to_owned();
+    let reset_timezone = req
+        .reset_timezone
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&profile.reset_timezone)
+        .to_owned();
+    let initial_balance = req
+        .initial_balance
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| profile.initial_balance.to_string());
+
+    let record = StoredAccountRecord {
+        id: account_id.to_owned(),
+        name: req.name,
+        firm: req.firm,
+        program_type,
+        firm_profile_id: firm_profile_id.to_owned(),
+        execution_mode: req.execution_mode,
+        mt5_login: req.mt5_login,
+        mt5_server: req.mt5_server,
+        reset_timezone,
+        initial_balance,
+        broker_kind,
+        account_phase,
+    };
+
     let init = record
         .initial_balance
         .parse::<Decimal>()
         .unwrap_or(profile.initial_balance);
-    let threshold = init * profile.min_day_profit_pct;
+    let threshold = qualifying_threshold_usd(&profile, init);
 
     let Ok(mut store) = state.store.lock() else {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, "store lock poisoned");
@@ -111,6 +231,19 @@ pub async fn patch_account(
     }
     if let Some(srv) = patch.mt5_server {
         acc.mt5_server = srv;
+    }
+    if let Some(kind) = patch.broker_kind {
+        let k = kind.trim().to_ascii_lowercase();
+        if !matches!(k.as_str(), "mt5" | "nt8" | "sim") {
+            return err_response(
+                StatusCode::BAD_REQUEST,
+                format!("invalid broker_kind '{k}' (expected mt5, nt8, or sim)"),
+            );
+        }
+        acc.broker_kind = k;
+    }
+    if let Some(phase) = patch.account_phase {
+        acc.account_phase = phase;
     }
     if let Err(err) = store.upsert_account(&acc) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, err);

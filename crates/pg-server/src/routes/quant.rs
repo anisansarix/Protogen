@@ -28,9 +28,8 @@ pub struct RunQuantRequest {
     /// MT5 broker server timezone (default `"Europe/Athens"`).
     #[serde(default = "default_tz")]
     pub server_tz: String,
-    /// Firm profile ID (default `"fundingpips_zero_25k"`).
-    #[serde(default = "default_profile")]
-    pub firm_profile_id: String,
+    /// Required firm profile ID (must be supplied explicitly; omitting returns HTTP 400).
+    pub firm_profile_id: Option<String>,
     /// Enable walk-forward OOS validation.
     #[serde(default)]
     pub walk_forward: bool,
@@ -43,10 +42,6 @@ pub struct RunQuantRequest {
 
 fn default_tz() -> String {
     "Europe/Athens".to_owned()
-}
-
-fn default_profile() -> String {
-    "fundingpips_zero_25k".to_owned()
 }
 
 /// `GET /api/v1/quant/strategies`
@@ -77,7 +72,15 @@ pub async fn run_evaluation(
     if req.symbols.is_empty() {
         return err_response(StatusCode::BAD_REQUEST, "symbols must not be empty");
     }
-    let profile = match state.load_firm_profile(&req.firm_profile_id) {
+    let Some(profile_id) = req
+        .firm_profile_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return err_response(StatusCode::BAD_REQUEST, "firm_profile_id is required");
+    };
+    let profile = match state.load_firm_profile(profile_id) {
         Ok(p) => p,
         Err(err) => return err_response(StatusCode::BAD_REQUEST, err),
     };

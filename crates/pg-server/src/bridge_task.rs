@@ -420,6 +420,11 @@ fn run_connected_session(
                             status: status.to_owned(),
                             skip_reason,
                             created_at_utc: now_utc.to_rfc3339(),
+                            fees_usd: ticket.estimated_rt_fees_usd.to_string(),
+                            hold_duration_secs: 0,
+                            correlation_group: ticket
+                                .correlation_group
+                                .map(|g| g.as_str().to_owned()),
                         });
                     }
                     state.emit(
