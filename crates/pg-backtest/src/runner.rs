@@ -63,6 +63,10 @@ pub struct StrategyEvaluationReport {
     pub monte_carlo: Option<MonteCarloResult>,
     /// Hard `DEMO_APPROVED` promotion gate outcome.
     pub promotion_gate: PromotionGateOutcome,
+    /// `true` when the firm profile enables news blackouts but no historical news calendar
+    /// was supplied (results are explicitly news-unfiltered).
+    #[serde(default)]
+    pub news_unfiltered: bool,
     /// Per-symbol baseline metrics breakdown.
     #[serde(default)]
     pub by_symbol: BTreeMap<String, BacktestMetrics>,
@@ -292,6 +296,7 @@ pub fn run_strategy_evaluation(
         walk_forward_folds: wf_folds_count,
         monte_carlo: mc_result,
         promotion_gate,
+        news_unfiltered: base_res.diagnostics.news_unfiltered,
         by_symbol,
         by_direction,
     })

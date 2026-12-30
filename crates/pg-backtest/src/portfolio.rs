@@ -179,10 +179,17 @@ pub fn run_portfolio_backtest(
             }
         }
 
-        // 3. Portfolio floating equity & authoritative compliance check.
+        // 3. Portfolio worst-case intrabar floating equity & authoritative compliance check.
         let mut floating = Decimal::ZERO;
         for pos in active_by_leg.iter().flatten() {
-            let mark = last_close_by_leg[pos.leg_index].unwrap_or(pos.entry_price);
+            let mark = if pos.leg_index == leg_idx {
+                match pos.direction {
+                    Direction::Long => bar.low,
+                    Direction::Short => bar.high + spread,
+                }
+            } else {
+                last_close_by_leg[pos.leg_index].unwrap_or(pos.entry_price)
+            };
             let q_rate = fx_rates
                 .quote_to_usd(pos.quote_currency, now_utc)
                 .unwrap_or(pos.entry_quote_to_usd);
@@ -190,9 +197,15 @@ pub fn run_portfolio_backtest(
         }
         let equity = balance + floating;
 
-        let calendar = NewsCalendarStatus::Fresh {
-            events: Vec::new(),
-            updated_at_utc: now_utc,
+        let calendar = match &options.historical_news {
+            Some(ev) => NewsCalendarStatus::Fresh {
+                events: ev.clone(),
+                updated_at_utc: now_utc,
+            },
+            None => NewsCalendarStatus::Fresh {
+                events: Vec::new(),
+                updated_at_utc: now_utc,
+            },
         };
         let decision = evaluate_compliance(
             profile,
@@ -478,6 +491,7 @@ pub fn run_portfolio_backtest(
             avg_loss_r,
             exit_reasons,
             rejection_reasons,
+            news_unfiltered: profile.news_blackout_enabled && options.historical_news.is_none(),
         },
         trades,
         metrics,

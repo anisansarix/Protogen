@@ -11,6 +11,7 @@ pub mod cost;
 pub mod engine;
 pub mod futures_cost;
 pub mod futures_engine;
+pub mod futures_portfolio;
 pub mod futures_runner;
 pub mod fx_rate;
 pub mod gate;
@@ -22,10 +23,14 @@ pub mod walk_forward;
 
 pub use cost::CostModel;
 pub use engine::{
-    run_single_symbol_backtest, BacktestDiagnostics, BacktestError, BacktestOptions, BacktestResult,
+    run_single_symbol_backtest, run_single_symbol_backtest_with_options, BacktestDiagnostics,
+    BacktestError, BacktestOptions, BacktestResult, EntryFillMode,
 };
 pub use futures_cost::FuturesCostModel;
 pub use futures_engine::{run_futures_backtest, FuturesBacktestOptions, FuturesBacktestResult};
+pub use futures_portfolio::{
+    run_futures_portfolio_backtest, FuturesPortfolioLeg, FuturesPortfolioResult,
+};
 pub use futures_runner::{
     build_builtin_futures_strategy, filter_futures_series_by_year, run_futures_evaluation,
     FuturesEvaluationReport, LoadedFuturesData, BUILTIN_FUTURES_STRATEGIES,

@@ -419,6 +419,7 @@ fn run_futures_evaluation(
         strategy_id: strategy_id.to_owned(),
         symbols: symbols.to_vec(),
         research_only,
+        news_unfiltered: profile.news_blackout_enabled,
         baseline_metrics,
         stress_15x_metrics,
         ending_equity_usd,

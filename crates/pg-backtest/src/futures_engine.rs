@@ -627,6 +627,7 @@ pub fn run_futures_backtest(
         avg_loss_r,
         exit_reasons,
         rejection_reasons,
+        news_unfiltered: profile.news_blackout_enabled,
     };
 
     Ok(FuturesBacktestResult {

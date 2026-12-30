@@ -111,6 +111,10 @@ pub struct FuturesEvaluationReport {
     pub monte_carlo: Option<MonteCarloResult>,
     /// Hard `DEMO_APPROVED` promotion gate outcome.
     pub promotion_gate: PromotionGateOutcome,
+    /// `true` when multi-symbol futures legs shared ONE account balance, scaling cap,
+    /// anti-hedging book, and EOD MLL / soft-DLL state.
+    #[serde(default)]
+    pub shared_account_portfolio: bool,
     /// Per-symbol baseline metrics breakdown.
     #[serde(default)]
     pub by_symbol: BTreeMap<String, BacktestMetrics>,
@@ -250,38 +254,48 @@ pub fn run_futures_evaluation(
 
     let mut by_symbol: BTreeMap<String, BacktestMetrics> = BTreeMap::new();
     let mut dir_groups: BTreeMap<String, Vec<TradeRecord>> = BTreeMap::new();
+    let shared_account_portfolio = datasets.len() > 1;
 
-    for ds in datasets {
-        let base_res = run_one_symbol(strategy_id, profile, ds, &base_cost, options, "base")?;
-        let stress_res = run_one_symbol(strategy_id, profile, ds, &stress_cost, options, "stress")?;
+    if shared_account_portfolio {
+        let base_res = run_shared_portfolio(
+            strategy_id,
+            profile,
+            datasets,
+            &base_cost,
+            options,
+            "portfolio_base",
+        )?;
+        let stress_res = run_shared_portfolio(
+            strategy_id,
+            profile,
+            datasets,
+            &stress_cost,
+            options,
+            "portfolio_stress",
+        )?;
+        base_max_dd = base_res.metrics.max_trailing_dd_pct;
+        stress_max_dd = stress_res.metrics.max_trailing_dd_pct;
+        net_pnl_sum = base_res.ending_equity - profile.initial_balance;
+        signals_generated = base_res.diagnostics.signals_generated;
+        signals_approved = base_res.diagnostics.signals_approved;
+        signals_rejected = base_res.diagnostics.signals_rejected;
+        microscalp_profit_share_pct = base_res.microscalp_profit_share_pct;
+        microscalp_halt_latched = base_res.microscalp_halt_latched;
+        simulated_breaches = usize::from(base_res.breached) + usize::from(stress_res.breached);
+        soft_dll_pauses = base_res.soft_dll_pauses;
+        roll_flattens = base_res.roll_forced_flattens;
+        eod_flat_count = base_res.forced_flat_window_exits;
+        eod_closes_processed = base_res.eod_closes_processed;
+        scaling_tier_rejections = base_res.scaling_tier_rejections;
+        peak_micro_equivalents_open = base_res.peak_micro_equivalents_open;
+        all_eval_passed = base_res.eval_passed;
 
-        if base_res.metrics.max_trailing_dd_pct > base_max_dd {
-            base_max_dd = base_res.metrics.max_trailing_dd_pct;
-        }
-        if stress_res.metrics.max_trailing_dd_pct > stress_max_dd {
-            stress_max_dd = stress_res.metrics.max_trailing_dd_pct;
-        }
-        net_pnl_sum += base_res.ending_equity - profile.initial_balance;
-        signals_generated += base_res.diagnostics.signals_generated;
-        signals_approved += base_res.diagnostics.signals_approved;
-        signals_rejected += base_res.diagnostics.signals_rejected;
-        if base_res.microscalp_profit_share_pct > microscalp_profit_share_pct {
-            microscalp_profit_share_pct = base_res.microscalp_profit_share_pct;
-        }
-        microscalp_halt_latched |= base_res.microscalp_halt_latched;
-        simulated_breaches += usize::from(base_res.breached) + usize::from(stress_res.breached);
-        soft_dll_pauses += base_res.soft_dll_pauses;
-        roll_flattens += base_res.roll_forced_flattens;
-        eod_flat_count += base_res.forced_flat_window_exits;
-        eod_closes_processed += base_res.eod_closes_processed;
-        scaling_tier_rejections += base_res.scaling_tier_rejections;
-        if base_res.peak_micro_equivalents_open > peak_micro_equivalents_open {
-            peak_micro_equivalents_open = base_res.peak_micro_equivalents_open;
-        }
-        all_eval_passed &= base_res.eval_passed;
-
-        by_symbol.insert(ds.instrument.symbol.clone(), base_res.metrics.clone());
+        let mut sym_groups: BTreeMap<String, Vec<TradeRecord>> = BTreeMap::new();
         for tr in &base_res.trades {
+            sym_groups
+                .entry(tr.symbol.clone())
+                .or_default()
+                .push(tr.clone());
             let d_key = match tr.direction {
                 Direction::Long => "long",
                 Direction::Short => "short",
@@ -291,8 +305,56 @@ pub fn run_futures_evaluation(
                 .or_default()
                 .push(tr.clone());
         }
-        base_trades.extend(base_res.trades);
-        stress_trades.extend(stress_res.trades);
+        for (k, ts) in sym_groups {
+            by_symbol.insert(k, compute_metrics(&ts, Decimal::ZERO));
+        }
+        base_trades = base_res.trades;
+        stress_trades = stress_res.trades;
+    } else {
+        for ds in datasets {
+            let base_res = run_one_symbol(strategy_id, profile, ds, &base_cost, options, "base")?;
+            let stress_res =
+                run_one_symbol(strategy_id, profile, ds, &stress_cost, options, "stress")?;
+
+            if base_res.metrics.max_trailing_dd_pct > base_max_dd {
+                base_max_dd = base_res.metrics.max_trailing_dd_pct;
+            }
+            if stress_res.metrics.max_trailing_dd_pct > stress_max_dd {
+                stress_max_dd = stress_res.metrics.max_trailing_dd_pct;
+            }
+            net_pnl_sum += base_res.ending_equity - profile.initial_balance;
+            signals_generated += base_res.diagnostics.signals_generated;
+            signals_approved += base_res.diagnostics.signals_approved;
+            signals_rejected += base_res.diagnostics.signals_rejected;
+            if base_res.microscalp_profit_share_pct > microscalp_profit_share_pct {
+                microscalp_profit_share_pct = base_res.microscalp_profit_share_pct;
+            }
+            microscalp_halt_latched |= base_res.microscalp_halt_latched;
+            simulated_breaches += usize::from(base_res.breached) + usize::from(stress_res.breached);
+            soft_dll_pauses += base_res.soft_dll_pauses;
+            roll_flattens += base_res.roll_forced_flattens;
+            eod_flat_count += base_res.forced_flat_window_exits;
+            eod_closes_processed += base_res.eod_closes_processed;
+            scaling_tier_rejections += base_res.scaling_tier_rejections;
+            if base_res.peak_micro_equivalents_open > peak_micro_equivalents_open {
+                peak_micro_equivalents_open = base_res.peak_micro_equivalents_open;
+            }
+            all_eval_passed &= base_res.eval_passed;
+
+            by_symbol.insert(ds.instrument.symbol.clone(), base_res.metrics.clone());
+            for tr in &base_res.trades {
+                let d_key = match tr.direction {
+                    Direction::Long => "long",
+                    Direction::Short => "short",
+                };
+                dir_groups
+                    .entry(d_key.to_owned())
+                    .or_default()
+                    .push(tr.clone());
+            }
+            base_trades.extend(base_res.trades);
+            stress_trades.extend(stress_res.trades);
+        }
     }
 
     let baseline_metrics = compute_metrics(&base_trades, base_max_dd);
@@ -445,9 +507,49 @@ pub fn run_futures_evaluation(
         walk_forward_folds: wf_folds_count,
         monte_carlo,
         promotion_gate,
+        shared_account_portfolio,
         by_symbol,
         by_direction,
     })
+}
+
+fn run_shared_portfolio(
+    strategy_id: &str,
+    profile: &PropFirmProfile,
+    datasets: &[LoadedFuturesData],
+    cost_model: &FuturesCostModel,
+    options: &FuturesBacktestOptions,
+    tag: &str,
+) -> Result<crate::futures_portfolio::FuturesPortfolioResult, BacktestError> {
+    let mut strats: Vec<Box<dyn FuturesStrategy>> = Vec::with_capacity(datasets.len());
+    for _ in datasets {
+        let Some(strat) = build_builtin_futures_strategy(strategy_id) else {
+            return Err(BacktestError::InvalidData {
+                reason: format!("unknown futures strategy '{strategy_id}'"),
+            });
+        };
+        strats.push(strat);
+    }
+    let mut legs: Vec<crate::futures_portfolio::FuturesPortfolioLeg<'_>> = datasets
+        .iter()
+        .zip(strats.iter_mut())
+        .map(
+            |(ds, strat)| crate::futures_portfolio::FuturesPortfolioLeg {
+                instrument: &ds.instrument,
+                series: &ds.ltf_series,
+                htf_bars: &ds.htf_bars,
+                strategy: strat.as_mut(),
+            },
+        )
+        .collect();
+    let account_id = format!("{}_{tag}", profile.id);
+    crate::futures_portfolio::run_futures_portfolio_backtest(
+        &account_id,
+        profile,
+        &mut legs,
+        cost_model,
+        options,
+    )
 }
 
 fn run_one_symbol(
