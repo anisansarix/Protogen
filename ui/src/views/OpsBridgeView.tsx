@@ -229,14 +229,21 @@ export function OpsBridgeView({
           </p>
         )}
 
-        <ul className="mt-4 divide-y divide-[#e5e9f0] text-sm">
-          {meta.snapshotFiles.map((file) => (
-            <li key={file} className="flex items-center justify-between py-2.5">
-              <span className="font-num text-xs text-[var(--ink-primary)]">{file}</span>
-              <span className="text-xs text-[var(--ink-secondary)]">Read-only snapshot</span>
-            </li>
-          ))}
-        </ul>
+        {meta.snapshotFiles.length === 0 ? (
+          <p className="mt-4 text-sm text-[var(--ink-secondary)]">
+            No snapshots exported in this session yet. Click Export Daily Brief above to generate
+            fresh read-only snapshot files.
+          </p>
+        ) : (
+          <ul className="mt-4 divide-y divide-[#e5e9f0] text-sm">
+            {meta.snapshotFiles.map((file) => (
+              <li key={file} className="flex items-center justify-between py-2.5">
+                <span className="font-num text-xs text-[var(--ink-primary)]">{file}</span>
+                <span className="text-xs text-[var(--ink-secondary)]">Read-only snapshot</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       {serverHealth && (

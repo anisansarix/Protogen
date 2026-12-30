@@ -64,7 +64,17 @@ export function AttributionView({ rows }: AttributionViewProps) {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((row) => (
+              {filtered.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={8}
+                    className="py-6 text-center text-sm text-[var(--ink-secondary)]"
+                  >
+                    No live attribution trades recorded yet.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((row) => (
                 <tr key={row.id}>
                   <th scope="row">{row.group}</th>
                   <td data-label="Bucket">{row.bucket === 'pair' ? 'Pair' : 'Session'}</td>
@@ -90,7 +100,8 @@ export function AttributionView({ rows }: AttributionViewProps) {
                     {formatUsd(row.netPnlUsd, true)}
                   </td>
                 </tr>
-              ))}
+                ))
+              )}
             </tbody>
           </table>
         </div>

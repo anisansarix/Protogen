@@ -87,11 +87,21 @@ export function App() {
   const [serverHealth, setServerHealth] = useState<ServerHealthSnapshot | null>(null);
   const [auditEvents, setAuditEvents] = useState<LiveAuditEventDto[]>([]);
   const [liveRuns, setLiveRuns] = useState<LiveBacktestRunDto[]>([]);
+  const [exportedFiles, setExportedFiles] = useState<string[]>([]);
+  const [lastExportAtUtc, setLastExportAtUtc] = useState<string>('');
 
   const activeAccount =
     accounts.find((acc) => acc.id === selectedAccountId) ?? accounts[0] ?? SAMPLE_ACCOUNTS[0];
   const isPreview = serverHealth === null;
   const bridgeConnected = serverHealth?.bridgeStatus === 'connected';
+  const liveOpsMeta = {
+    generatedAtUtc: lastExportAtUtc,
+    bridgeStatus: bridgeConnected ? ('online_demo' as const) : ('disconnected' as const),
+    heartbeatAgeSec: 0,
+    newsCalendarStatus: serverHealth?.newsStatus === 'fresh' ? ('fresh' as const) : ('stale' as const),
+    dbStatus: 'healthy_wal' as const,
+    snapshotFiles: exportedFiles,
+  };
 
   const refreshLiveState = useCallback(
     async (signal?: AbortSignal) => {
@@ -310,6 +320,8 @@ export function App() {
   function handleExportBrief() {
     void postExportBrief().then((result) => {
       if (result) {
+        setExportedFiles([result.jsonPath, result.mdPath]);
+        setLastExportAtUtc(result.generatedAtUtc);
         setStatusNotice(`Exported ${result.jsonPath} and ${result.mdPath}.`);
         void refreshLiveState();
       } else {
@@ -473,8 +485,8 @@ export function App() {
           {view === 'command' && (
             <CommandCenterView
               account={activeAccount}
-              news={SAMPLE_NEWS}
-              tickets={tickets}
+              news={isPreview ? SAMPLE_NEWS : []}
+              tickets={isPreview ? tickets : tickets.filter((t) => !SAMPLE_TICKETS.some((s) => s.id === t.id))}
               bridgeConnected={bridgeConnected}
               isPreview={isPreview}
               onNavigateSignals={() => setView('signals')}
@@ -482,7 +494,7 @@ export function App() {
           )}
           {view === 'signals' && (
             <SignalDeskView
-              tickets={tickets}
+              tickets={isPreview ? tickets : tickets.filter((t) => !SAMPLE_TICKETS.some((s) => s.id === t.id))}
               onApproveManual={(ticket) => setPendingManualTicket(ticket)}
               onSkip={handleSkipTicket}
             />
@@ -496,10 +508,12 @@ export function App() {
               onSelectAccount={(id) => setSelectedAccountId(id)}
             />
           )}
-          {view === 'attribution' && <AttributionView rows={SAMPLE_ATTRIBUTION} />}
+          {view === 'attribution' && (
+            <AttributionView rows={isPreview ? SAMPLE_ATTRIBUTION : []} />
+          )}
           {view === 'quant' && (
             <QuantLabView
-              strategies={SAMPLE_STRATEGIES}
+              strategies={isPreview ? SAMPLE_STRATEGIES : []}
               liveOnline={serverHealth !== null}
               liveRuns={liveRuns}
               onRunEvaluation={handleRunQuant}
@@ -508,7 +522,7 @@ export function App() {
           {view === 'ops' && (
             <OpsBridgeView
               account={activeAccount}
-              meta={SAMPLE_OPS_META}
+              meta={isPreview ? SAMPLE_OPS_META : liveOpsMeta}
               serverHealth={serverHealth}
               auditEvents={auditEvents}
               killSwitchActive={killSwitchActive}
