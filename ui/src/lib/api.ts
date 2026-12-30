@@ -1,3 +1,10 @@
+import type {
+  BrokerKind,
+  CorrelationGroup,
+  DailyLossKind,
+  DrawdownMode,
+} from '../types/domain';
+
 export interface ServerHealthSnapshot {
   service: string;
   version: string;
@@ -38,6 +45,31 @@ export interface LiveComplianceDto {
   min_day_profit_usd: string;
   net_exposure: Record<string, string>;
   block_reasons: string[];
+
+  // Optional Wave 5A Lucid Futures fields (all backward-compatible)
+  drawdown_mode?: DrawdownMode;
+  daily_loss_kind?: DailyLossKind;
+  active_daily_loss_limit_usd?: string;
+  soft_dll_tripped?: boolean;
+  eod_balance_hwm?: string;
+  mll_locked_at_usd?: string | null;
+  scaling_cap_micros?: number | null;
+  micro_equivalent_used?: number;
+  in_entry_halt_window?: boolean;
+  in_force_flat_window?: boolean;
+  seconds_until_flat_cutoff?: number | null;
+  consistency_enabled?: boolean;
+  lifetime_best_day_share_pct?: string;
+  payout_buffer_met?: boolean;
+  withdrawable_payout_usd?: string;
+  payout_count?: number;
+  eval_passed?: boolean;
+  microscalp_profit_share_pct?: string;
+  microscalp_halt_latched?: boolean;
+  days_until_inactivity_deletion?: number | null;
+  broker_kind?: BrokerKind;
+  correlation_group?: CorrelationGroup;
+  anti_hedging_blocked_groups?: CorrelationGroup[];
 }
 
 export interface LiveAuditEventDto {
@@ -61,6 +93,7 @@ export interface LiveBacktestRunDto {
 export interface LiveQuantRunPayload {
   strategy_id: string;
   symbols: string[];
+  firm_profile_id?: string;
   server_tz: string;
   walk_forward: boolean;
   mc_sims: number | null;
