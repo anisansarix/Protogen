@@ -245,6 +245,12 @@ pub fn run_strategy_evaluation(
         swap_modeled: base_cost.model_swap,
         max_trailing_dd_pct: gate_metrics.max_trailing_dd_pct,
         max_portfolio_correlation: dec!(0.30),
+        swap_required: true,
+        max_dd_cap_pct: dec!(0.0300),
+        min_instruments: 3,
+        single_instrument_only: false,
+        microscalp_profit_share_pct: Decimal::ZERO,
+        simulated_breaches: 0,
     });
 
     let mut sym_groups: BTreeMap<String, Vec<TradeRecord>> = BTreeMap::new();
