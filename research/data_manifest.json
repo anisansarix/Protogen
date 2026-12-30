@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "note": "Local market data SHA-256 hashes only. Raw CSV files are gitignored and never committed.",
+  "files": [
+    {
+      "path": "data/raw/AUDUSD_H1.csv",
+      "bytes": 6276995,
+      "sha256": "228ceb5da43362a1ddba617dfe041656697e3b647771b19c5809da0f59cd5d59",
+      "data_rows": 99246,
+      "header": "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>",
+      "first_row": "2011.01.03\t00:00:00\t1.02218\t1.02229\t1.02023\t1.02117\t1294\t0\t30",
+      "last_row": "2026.12.29\t21:00:00\t0.64987\t0.64999\t0.64953\t0.64958\t906\t0\t0"
+    },
+    {
+      "path": "data/raw/AUDUSD_M15.csv",
+      "bytes": 6131810,
+      "sha256": "d8c8cc0cad5964d799c839769f4368cdf62575afe8d976c1744a27d028d2c866",
+      "data_rows": 100000,
+      "header": "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>",
+      "first_row": "2022.12.19\t08:00:00\t0.67069\t0.67106\t0.67060\t0.67069\t653\t0\t0",
+      "last_row": "2026.12.29\t21:15:00\t0.64958\t0.64969\t0.64953\t0.64959\t392\t0\t0"
+    },
+    {
+      "path": "data/raw/EURJPY_H1.csv",
+      "bytes": 6298886,
+      "sha256": "84e986ae71bf702abaf1575a4fe2e8026624db6d80129c90a5c2ce21a6ba1b95",
+      "data_rows": 99239,
+      "header": "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>",
+      "first_row": "2011.01.03\t00:00:00\t108.257\t108.457\t108.166\t108.352\t2192\t0\t28",
+      "last_row": "2026.12.29\t22:00:00\t172.932\t172.951\t172.919\t172.943\t1886\t0\t3"
+    },
+    {
+      "path": "data/raw/EURJPY_M15.csv",
+      "bytes": 6203218,
+      "sha256": "9e8a107aa3ec9412bd4a0c797e668874e3f250677b972a3d396e20ce011f097b",
+      "data_rows": 100000,
+      "header": "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>",
+      "first_row": "2022.12.19\t09:00:00\t144.630\t144.630\t144.480\t144.559\t1796\t0\t5",
+      "last_row": "2026.12.29\t22:15:00\t172.940\t172.951\t172.932\t172.941\t506\t0\t4"
+    },
+    {
+      "path": "data/raw/EURUSD_H1.csv",
+      "bytes": 6262605,
+      "sha256": "ba1d5e68b4747bf4a556ff430e4bf5fcb7982e6ff1f0fe3b898f29b16c6f4b43",
+      "data_rows": 99234,
+      "header": "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>",
+      "first_row": "2011.01.03\t00:00:00\t1.33443\t1.33608\t1.33339\t1.33559\t1514\t0\t14",
+      "last_row": "2026.12.29\t21:00:00\t1.06323\t1.06343\t1.06281\t1.06283\t963\t0\t2"
+    },
+    {
+      "path": "data/raw/EURUSD_M15.csv",
+      "bytes": 6128718,
+      "sha256": "6c17d90261443b6415b0a9f5c83550c8831fa52006a961e62c59d6f28dac9f16",
+      "data_rows": 100000,
+      "header": "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>",
+      "first_row": "2022.12.19\t07:30:00\t1.06038\t1.06068\t1.06012\t1.06058\t362\t0\t0",
+      "last_row": "2026.12.29\t21:15:00\t1.06313\t1.06318\t1.06281\t1.06283\t275\t0\t2"
+    },
+    {
+      "path": "data/raw/GBPJPY_H1.csv",
+      "bytes": 6328838,
+      "sha256": "3e38690d2a83777159f59eddf4fb5ced93ab2f07450751acece699532e70d2a8",
+      "data_rows": 99224,
+      "header": "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>",
+      "first_row": "2011.01.03\t00:00:00\t126.073\t126.382\t126.013\t126.300\t1777\t0\t69",
+      "last_row": "2026.12.29\t22:00:00\t207.166\t207.181\t207.143\t207.151\t370\t0\t0"
+    },
+    {
+      "path": "data/raw/GBPJPY_M15.csv",
+      "bytes": 6221011,
+      "sha256": "305cb4f107eba7440ea31e05ab91ea883477dd638197eb80b222b6e5b5e87a55",
+      "data_rows": 100000,
+      "header": "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>",
+      "first_row": "2022.12.19\t07:15:00\t165.777\t165.829\t165.735\t165.758\t645\t0\t18",
+      "last_row": "2026.12.29\t22:15:00\t207.170\t207.170\t207.148\t207.154\t106\t0\t0"
+    },
+    {
+      "path": "data/raw/GBPUSD_H1.csv",
+      "bytes": 6297336,
+      "sha256": "1ae10c9330ee38e1cf9a855e53a78191c62c8d9e82f66ea463eba9f7ff340f10",
+      "data_rows": 99240,
+      "header": "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>",
+      "first_row": "2011.01.03\t00:00:00\t1.55431\t1.55715\t1.55430\t1.55707\t1636\t0\t25",
+      "last_row": "2026.12.29\t21:00:00\t1.27315\t1.27332\t1.27280\t1.27280\t2508\t0\t2"
+    },
+    {
+      "path": "data/raw/GBPUSD_M15.csv",
+      "bytes": 6147864,
+      "sha256": "a7575bac8fa7968bbcf1a64d3227edda5e76ee3fdce84bdd79652225c0f5ada1",
+      "data_rows": 100000,
+      "header": "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>",
+      "first_row": "2022.12.19\t07:15:00\t1.21744\t1.21769\t1.21706\t1.21710\t545\t0\t5",
+      "last_row": "2026.12.29\t21:15:00\t1.27301\t1.27312\t1.27279\t1.27280\t896\t0\t2"
+    },
+    {
+      "path": "data/raw/USDJPY_H1.csv",
+      "bytes": 6209286,
+      "sha256": "ddd20f0303a09c05774280907bcb5c37ebcd921953366ad786b53268b1f247f9",
+      "data_rows": 99246,
+      "header": "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>",
+      "first_row": "2011.01.03\t00:00:00\t81.106\t81.226\t81.071\t81.122\t1023\t0\t19",
+      "last_row": "2026.12.29\t22:00:00\t162.742\t162.767\t162.736\t162.762\t739\t0\t2"
+    },
+    {
+      "path": "data/raw/USDJPY_M15.csv",
+      "bytes": 6151433,
+      "sha256": "8b5f00ae3aa5a79a873b3865e1b4c00123c017c8378e94522708283044b8a35f",
+      "data_rows": 100000,
+      "header": "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>",
+      "first_row": "2022.12.19\t09:30:00\t135.926\t135.988\t135.875\t135.932\t1540\t0\t0",
+      "last_row": "2026.12.29\t22:15:00\t162.754\t162.767\t162.752\t162.760\t156\t0\t2"
+    },
+    {
+      "path": "data/raw/XAUUSD_H1.csv",
+      "bytes": 6077635,
+      "sha256": "9a6288e45c78ecb2b07abd4145d1dafb44416767f4bd08512b603d7546e9b332",
+      "data_rows": 93787,
+      "header": "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>",
+      "first_row": "2011.01.03\t02:00:00\t1415.71\t1416.54\t1415.10\t1415.63\t1035\t0\t0",
+      "last_row": "2026.12.29\t21:00:00\t3546.53\t3546.94\t3541.08\t3541.58\t4437\t0\t15"
+    },
+    {
+      "path": "data/raw/XAUUSD_M15.csv",
+      "bytes": 6203877,
+      "sha256": "3a53b9cb58b1d58626ad92bb5abdbcc07f463958dc7fb2a6248c29b3990759a9",
+      "data_rows": 100000,
+      "header": "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>",
+      "first_row": "2022.09.22\t11:00:00\t1658.89\t1666.91\t1657.97\t1665.30\t4010\t0\t10",
+      "last_row": "2026.12.29\t21:15:00\t3544.29\t3545.02\t3540.93\t3541.03\t2028\t0\t15"
+    },
+    {
+      "path": "data/futures/MES.v.0.csv",
+      "bytes": 60312672,
+      "sha256": "1fb557f240dc176c6140a949e93a22de9fa66ff1ac26283a22e010eedd6c1766",
+      "data_rows": 988771,
+      "header": "ts_event,open,high,low,close,volume,symbol",
+      "first_row": "2024-01-01T23:00:00Z,4818.00,4819.50,4815.75,4818.75,1483,MES",
+      "last_row": "2026-10-20T23:59:00Z,7776.00,7776.50,7775.00,7775.25,402,MES"
+    },
+    {
+      "path": "data/futures/MGC.v.0.csv",
+      "bytes": 20924258,
+      "sha256": "5cf7d15b353862d426a2ed2c6d86eabf13e2954c95e1137ff1a26eeedec840a2",
+      "data_rows": 371350,
+      "header": "ts_event,open,high,low,close,volume,symbol",
+      "first_row": "2025-09-19T00:00:00Z,3673.0,3674.6,3673.0,3674.6,119,MGC",
+      "last_row": "2026-10-08T20:49:00Z,4158.2,4158.2,4157.2,4157.6,27,MGC"
+    },
+    {
+      "path": "data/futures/MNQ.v.0.csv",
+      "bytes": 63968590,
+      "sha256": "f82d432c18c708b8752babefa5115cef9235116fde33442372c78f82866b45be",
+      "data_rows": 988993,
+      "header": "ts_event,open,high,low,close,volume,symbol",
+      "first_row": "2024-01-01T23:00:00Z,17019.00,17022.50,17015.25,17016.50,624,MNQ",
+      "last_row": "2026-10-20T23:59:00Z,29914.50,29925.00,29903.75,29904.50,426,MNQ"
+    }
+  ]
+}

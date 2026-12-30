@@ -1,3 +1,6 @@
+> [!WARNING]
+> **SUPERSEDED (T8, 2026-12-30):** Prior ML scripts (`research/src/train_wf.py`, `research/src/train_macro_meta.py`) selected entry thresholds and export candidates directly on OOS years `2015–2026`. Both scripts were updated in T8 to use **nested validation** (inner validation year `test_yr - 1`) and reserve `2026` as an untouched final holdout. Do NOT treat numbers below as valid OOS results.
+
 # ProtoGen Phase 4 — CPU-Only Multi-Factor ML Research Report (#4)
 
 > **Date:** 2026-12-30  

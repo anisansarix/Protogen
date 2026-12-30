@@ -1,3 +1,6 @@
+> [!WARNING]
+> **SUPERSEDED (T8, 2026-12-30):** Generated before T7 (intrabar FX drawdown, `news_unfiltered` labeling, next-bar-open fill comparison), T8 (rolling-slice warm-up & honest labeling), and T13 (Friday weekend exit). Do NOT treat metrics below as valid out-of-sample evidence. See `research/TRIAL_LOG.md` and `research/data_manifest.json`.
+
 # ProtoGen Strategy Research — Report #3 (High-Frequency Intraday Sprint)
 
 > **Date:** 2026-12-30  

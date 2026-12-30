@@ -303,6 +303,11 @@ pub fn run_portfolio_backtest(
                 if active_by_leg[leg_idx].is_some() {
                     continue;
                 }
+                if let Some(min_t) = options.min_entry_time_utc {
+                    if now_utc < min_t {
+                        continue;
+                    }
+                }
                 signals_generated += 1;
                 let tick_value =
                     (leg.instrument.contract_size * leg.instrument.tick_size * quote_to_usd)

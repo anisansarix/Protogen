@@ -40,6 +40,10 @@ pub struct FuturesBacktestOptions {
     pub max_allowed_spread_ticks: u32,
     /// Minimum broker stop distance in ticks.
     pub stops_level_ticks: u32,
+    /// Optional earliest UTC timestamp at which new entries may be submitted.
+    /// Earlier bars warm up strategy indicators without taking trades.
+    #[serde(default)]
+    pub min_entry_time_utc: Option<DateTime<Utc>>,
 }
 
 impl Default for FuturesBacktestOptions {
@@ -48,6 +52,7 @@ impl Default for FuturesBacktestOptions {
             max_contracts_cap: 40,
             max_allowed_spread_ticks: 6,
             stops_level_ticks: 2,
+            min_entry_time_utc: None,
         }
     }
 }
@@ -446,6 +451,11 @@ pub fn run_futures_backtest(
             StrategyDecision::Enter(intent) => {
                 if active.is_some() {
                     continue;
+                }
+                if let Some(min_t) = options.min_entry_time_utc {
+                    if now_utc < min_t {
+                        continue;
+                    }
                 }
                 signals_generated += 1;
 

@@ -150,17 +150,26 @@ def make_model(kind: str):
     raise ValueError(f"Unknown model kind: {kind}")
 
 
+THRESHOLD_GRID = (0.00, 0.05, 0.10, 0.15, 0.20)
+RESERVED_HOLDOUT_YEAR = 2026
+
+
 def run_purged_walk_forward(
     panel: pd.DataFrame,
     feature_cols: list[str],
     model_kind: str,
     target_mode: str = "noswap",
 ) -> tuple[pd.DataFrame, object, object]:
-    """Runs rolling 4y train -> purge/embargo -> 1y untouched OOS across 2015..2026."""
+    """Runs nested purged walk-forward across 2015..2025 (2026 reserved untouched).
+
+    Within each outer fold `test_yr`, an inner validation year (`test_yr - 1`) selects
+    the entry threshold `selected_th` strictly inside the training window after a purge
+    gap. The refitted model and frozen `selected_th` are then applied once to `test_yr`.
+    """
     long_col = "long_r_noswap" if target_mode == "noswap" else "long_r_1x"
     short_col = "short_r_noswap" if target_mode == "noswap" else "short_r_1x"
 
-    test_years = list(range(2015, 2027))
+    test_years = list(range(2015, RESERVED_HOLDOUT_YEAR))
     oos_chunks = []
     last_long_model = None
     last_short_model = None
@@ -187,6 +196,37 @@ def run_purged_walk_forward(
         if train_mask.sum() < 5000 or test_eval_mask.sum() < 200:
             continue
 
+        # Inner validation split: select threshold strictly inside training window (`test_yr - 1`).
+        selected_th = 0.05
+        val_yr = test_yr - 1
+        inner_val_mask = train_mask & (yr_all == val_yr)
+        inner_fit_mask = train_mask & (yr_all < val_yr)
+        if inner_fit_mask.sum() >= 3000 and inner_val_mask.sum() >= 200:
+            val_start_ts = ts_all[inner_val_mask].min()
+            inner_fit_mask = inner_fit_mask & (ts_all <= val_start_ts - np.timedelta64(PURGE_BARS, "h"))
+            inner_val_eval = inner_val_mask & (ts_all >= val_start_ts + np.timedelta64(EMBARGO_BARS, "h"))
+            if inner_fit_mask.sum() >= 2000 and inner_val_eval.sum() >= 100:
+                il = make_model(model_kind)
+                is_ = make_model(model_kind)
+                il.fit(X_all[inner_fit_mask], y_l_all[inner_fit_mask])
+                is_.fit(X_all[inner_fit_mask], y_s_all[inner_fit_mask])
+                val_chunk = panel.loc[
+                    inner_val_eval,
+                    [
+                        "open_time_utc", "year", "symbol", "bar_idx",
+                        "long_r_1x", "short_r_1x", "long_r_15x", "short_r_15x",
+                        "long_r_noswap", "short_r_noswap", "long_exit_idx", "short_exit_idx",
+                    ],
+                ].copy()
+                val_chunk["pred_long_r"] = il.predict(X_all[inner_val_eval]).astype(np.float64)
+                val_chunk["pred_short_r"] = is_.predict(X_all[inner_val_eval]).astype(np.float64)
+                best_val_pf = -1.0
+                for cand_th in THRESHOLD_GRID:
+                    vr = simulate_oos_portfolio(val_chunk, cand_th, r_col_prefix="1x")
+                    if vr["trades"] >= 30 and vr["pf"] > best_val_pf:
+                        best_val_pf = vr["pf"]
+                        selected_th = cand_th
+
         m_long = make_model(model_kind)
         m_short = make_model(model_kind)
         m_long.fit(X_all[train_mask], y_l_all[train_mask])
@@ -205,12 +245,61 @@ def run_purged_walk_forward(
         ].copy()
         chunk["pred_long_r"] = pred_l
         chunk["pred_short_r"] = pred_s
+        chunk["nested_threshold"] = float(selected_th)
         oos_chunks.append(chunk)
         last_long_model = m_long
         last_short_model = m_short
 
     oos_df = pd.concat(oos_chunks, ignore_index=True).sort_values("open_time_utc").reset_index(drop=True)
     return oos_df, last_long_model, last_short_model
+
+
+def simulate_nested_oos_portfolio(oos_df: pd.DataFrame, r_col_prefix: str = "1x") -> dict:
+    """Evaluates OOS strictly using each fold's inner-validation-selected `nested_threshold`."""
+    open_until_bar: dict[str, int] = {}
+    trades = []
+    l_col = f"long_r_{r_col_prefix}"
+    s_col = f"short_r_{r_col_prefix}"
+    syms = oos_df["symbol"].to_numpy()
+    bidxs = oos_df["bar_idx"].to_numpy()
+    yrs = oos_df["year"].to_numpy()
+    pl = oos_df["pred_long_r"].to_numpy()
+    ps = oos_df["pred_short_r"].to_numpy()
+    ths = oos_df["nested_threshold"].to_numpy()
+    rl = oos_df[l_col].to_numpy()
+    rs = oos_df[s_col].to_numpy()
+    el = oos_df["long_exit_idx"].to_numpy()
+    es = oos_df["short_exit_idx"].to_numpy()
+    for i in range(len(oos_df)):
+        sym = syms[i]
+        bi = int(bidxs[i])
+        if bi <= open_until_bar.get(sym, -1):
+            continue
+        p_l, p_s, th = pl[i], ps[i], float(ths[i])
+        if p_l >= th and p_l >= p_s:
+            trades.append((int(yrs[i]), sym, "long", float(rl[i])))
+            open_until_bar[sym] = int(el[i])
+        elif p_s >= th and p_s > p_l:
+            trades.append((int(yrs[i]), sym, "short", float(rs[i])))
+            open_until_bar[sym] = int(es[i])
+    if not trades:
+        return {"trades": 0, "pf": 0.0, "exp_r": 0.0, "net_usd": 0.0, "wr": 0.0, "max_dd_pct": 0.0}
+    tdf = pd.DataFrame(trades, columns=["year", "symbol", "direction", "r"])
+    pnl = tdf["r"].to_numpy(dtype=np.float64) * RISK_PER_TRADE_USD
+    equity = INITIAL_BALANCE + np.cumsum(pnl)
+    hwm = np.maximum.accumulate(np.insert(equity, 0, INITIAL_BALANCE))[1:]
+    dd_pct = float(np.max((hwm - equity) / INITIAL_BALANCE))
+    gross_w = float(pnl[pnl > 0.0].sum())
+    gross_l = float(np.abs(pnl[pnl <= 0.0].sum()))
+    pf = gross_w / gross_l if gross_l > 0.0 else (99.0 if gross_w > 0.0 else 0.0)
+    return {
+        "trades": int(len(tdf)),
+        "pf": round(pf, 3),
+        "exp_r": round(float(tdf["r"].mean()), 4),
+        "net_usd": round(float(pnl.sum()), 2),
+        "wr": round(float((pnl > 0.0).mean()), 4),
+        "max_dd_pct": round(dd_pct, 4),
+    }
 
 
 def simulate_oos_portfolio(oos_df: pd.DataFrame, threshold: float, r_col_prefix: str = "1x") -> dict:
@@ -352,14 +441,18 @@ def main() -> None:
 
     # Check BOTH pure price-action target (`noswap`, zero static-2026-swap leakage!)
     # and report realized 1.0x / 1.5x / noswap metrics side by side.
-    print("\n[4/5] Running purged & embargoed walk-forward (12 untouched OOS years: 2015..2026)...")
+    print(
+        f"\n[4/5] Running NESTED purged & embargoed walk-forward "
+        f"(OOS 2015..{RESERVED_HOLDOUT_YEAR - 1}; {RESERVED_HOLDOUT_YEAR} reserved untouched)..."
+    )
     summary: dict[str, dict] = {
+        "validation_mode": "nested_purged_walk_forward",
+        "reserved_holdout_year": RESERVED_HOLDOUT_YEAR,
         "feature_count": len(feature_cols),
         "features": feature_cols,
         "models": {},
     }
 
-    best_score = -1e9
     best_export_candidate = None
 
     for model_kind in ("ridge", "lgbm", "xgb"):
@@ -375,8 +468,19 @@ def main() -> None:
             f"OOS IC long={corr_l:+.4f}, short={corr_s:+.4f} ({len(oos_df):,} bars) ==="
         )
 
+        # Primary honest metric: threshold selected strictly inside each fold's inner validation year.
+        nested_noswap = simulate_nested_oos_portfolio(oos_df, r_col_prefix="noswap")
+        nested_1x = simulate_nested_oos_portfolio(oos_df, r_col_prefix="1x")
+        nested_15x = simulate_nested_oos_portfolio(oos_df, r_col_prefix="15x")
+        print(
+            f"  NESTED OOS | tr={nested_1x['trades']:5d} | noSwap PF={nested_noswap['pf']:.2f} "
+            f"| 1x PF={nested_1x['pf']:.2f} expR={nested_1x['exp_r']:+.3f} "
+            f"DD={nested_1x['max_dd_pct']*100:4.1f}% | 1.5x PF={nested_15x['pf']:.2f}"
+        )
+
+        # Diagnostic sensitivity grid only (never used for model/threshold selection!).
         thresh_results = {}
-        for th in (0.00, 0.05, 0.10, 0.15, 0.20):
+        for th in THRESHOLD_GRID:
             res_noswap = simulate_oos_portfolio(oos_df, th, r_col_prefix="noswap")
             res_1x = simulate_oos_portfolio(oos_df, th, r_col_prefix="1x")
             res_15x = simulate_oos_portfolio(oos_df, th, r_col_prefix="15x")
@@ -385,25 +489,16 @@ def main() -> None:
                 "real_1x": res_1x,
                 "stress_15x": res_15x,
             }
-            if res_1x["trades"] > 0:
-                print(
-                    f"  th={th:.2f} | tr={res_1x['trades']:5d} ({res_1x['trades_per_month']:4.1f}/mo) "
-                    f"| noSwap PF={res_noswap['pf']:.2f} "
-                    f"| 1x PF={res_1x['pf']:.2f} expR={res_1x['exp_r']:+.3f} "
-                    f"${res_1x['usd_per_month']:+7.2f}/mo (${res_1x['usd_per_trading_day']:+5.2f}/d) "
-                    f"DD={res_1x['max_dd_pct']*100:4.1f}% yrs+={res_1x['years_positive']}/{res_1x['total_years']} "
-                    f"| 1.5x PF={res_15x['pf']:.2f}"
-                )
-            if model_kind in ("lgbm", "xgb") and res_1x["trades"] >= 300:
-                score = res_noswap["pf"] + res_1x["pf"] + res_15x["pf"]
-                if score > best_score:
-                    best_score = score
-                    best_export_candidate = (model_kind, m_long, m_short, th, res_1x)
 
         summary["models"][model_kind] = {
             "oos_ic_long_noswap": round(corr_l, 5),
             "oos_ic_short_noswap": round(corr_s, 5),
-            "thresholds": thresh_results,
+            "nested_oos": {
+                "noswap": nested_noswap,
+                "real_1x": nested_1x,
+                "stress_15x": nested_15x,
+            },
+            "diagnostic_fixed_thresholds_do_not_select": thresh_results,
         }
 
         if model_kind == "lgbm" and m_long is not None:

@@ -72,6 +72,10 @@ pub struct BacktestOptions {
     /// are explicitly labeled `news_unfiltered = true`.
     #[serde(default)]
     pub historical_news: Option<Vec<NewsEvent>>,
+    /// Optional earliest UTC timestamp at which new entries may be submitted.
+    /// Earlier bars warm up strategy indicators without taking trades.
+    #[serde(default)]
+    pub min_entry_time_utc: Option<DateTime<Utc>>,
 }
 
 impl Default for BacktestOptions {
@@ -82,6 +86,7 @@ impl Default for BacktestOptions {
             max_allowed_spread_pips: dec!(10),
             entry_fill_mode: EntryFillMode::SignalBarClose,
             historical_news: None,
+            min_entry_time_utc: None,
         }
     }
 }
@@ -518,6 +523,11 @@ pub fn run_single_symbol_backtest_with_options(
             StrategyDecision::Enter(intent) => {
                 if active.is_some() || pending_entry.is_some() {
                     continue;
+                }
+                if let Some(min_t) = options.min_entry_time_utc {
+                    if now_utc < min_t {
+                        continue;
+                    }
                 }
                 signals_generated += 1;
                 if options.entry_fill_mode == EntryFillMode::NextBarOpen {

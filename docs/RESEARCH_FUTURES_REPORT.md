@@ -1,3 +1,6 @@
+> [!WARNING]
+> **SUPERSEDED (T8, 2026-12-30):** Generated before T7 (shared-account multi-symbol futures portfolio) and T8 (rolling-slice indicator warm-up & honest `fixed_param_rolling_slices` labeling). Do NOT treat metrics below as valid out-of-sample evidence. See `research/TRIAL_LOG.md` and `research/data_manifest.json`.
+
 # ProtoGen Futures Research Report #1 — Lucid 50K Funded (Real Databento CME Data)
 
 **Updated:** 2026-12-30 (post-audit rerun with Short Ask-side spread & SL/TP, fail-closed H1 trend filter, block-bootstrap Monte Carlo, exact DLL room subtraction, and real pairwise daily-PnL correlation)  

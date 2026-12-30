@@ -1,3 +1,6 @@
+> [!WARNING]
+> **SUPERSEDED (T8, 2026-12-30):** Generated before T4 (completed H4 buckets), T7 (intrabar FX drawdown, `news_unfiltered` labeling, next-bar-open fill comparison), T8 (rolling-slice indicator warm-up & honest `fixed_param_rolling_slices` labeling), and T13 (FundingPips Zero weekend-only Friday exit). Do NOT treat metrics below as valid out-of-sample evidence. See `research/TRIAL_LOG.md` and `research/data_manifest.json`.
+
 # ProtoGen Strategy Research — Report #2 (H4, JPY Crosses & Carry Finding)
 
 > **Date:** 2026-12-30  

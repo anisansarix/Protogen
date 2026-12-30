@@ -173,9 +173,11 @@ def run_meta_labeling(panel: pd.DataFrame, feat_cols: list[str], sym_filter: tup
     long_ev = (df["donchian_break_up_120"] > 0.5).to_numpy() & (df["ema200_dist_atr"] > 0).to_numpy()
     short_ev = (df["donchian_break_dn_120"] > 0.5).to_numpy() & (df["ema200_dist_atr"] < 0).to_numpy()
 
-    print(f"\n=== EXP 2B: META-LABELING DONCHIAN-120 BREAKOUTS [{label}] ===")
-    # Baseline unfiltered breakout events in 2015..2026.
-    oos_yr_mask = yr_all >= 2015
+    RESERVED_HOLDOUT_YEAR = 2026
+    CAND_THRESHOLDS = (0.00, 0.08, 0.15)
+    print(f"\n=== EXP 2B: META-LABELING DONCHIAN-120 BREAKOUTS [{label}] (OOS 2015..{RESERVED_HOLDOUT_YEAR - 1}; {RESERVED_HOLDOUT_YEAR} reserved) ===")
+    # Baseline unfiltered breakout events in 2015..2025 (2026 reserved untouched).
+    oos_yr_mask = (yr_all >= 2015) & (yr_all < RESERVED_HOLDOUT_YEAR)
     bl_l = eval_trades(df, oos_yr_mask & long_ev, "long", "1x")
     bl_s = eval_trades(df, oos_yr_mask & short_ev, "short", "1x")
     bl_ns_l = eval_trades(df, oos_yr_mask & long_ev, "long", "noswap")
@@ -183,17 +185,19 @@ def run_meta_labeling(panel: pd.DataFrame, feat_cols: list[str], sym_filter: tup
     print(f"  UNFILTERED Long : tr={bl_l['trades']:4d} PF={bl_l['pf']:.2f} (noSwap={bl_ns_l['pf']:.2f}) expR={bl_l['exp_r']:+.3f} ${bl_l['net_usd']:+.0f} DD={bl_l['dd_pct']*100:.1f}%")
     print(f"  UNFILTERED Short: tr={bl_s['trades']:4d} PF={bl_s['pf']:.2f} (noSwap={bl_ns_s['pf']:.2f}) expR={bl_s['exp_r']:+.3f} ${bl_s['net_usd']:+.0f} DD={bl_s['dd_pct']*100:.1f}%")
 
-    out: dict = {"unfiltered": {"long": bl_l, "short": bl_s}}
+    out: dict = {"validation_mode": "nested_purged_walk_forward", "reserved_holdout_year": RESERVED_HOLDOUT_YEAR, "unfiltered": {"long": bl_l, "short": bl_s}}
     for kind in ("ridge", "lgbm", "xgb"):
-        # Predict on ALL bars trained on expanding/rolling 4y pure-price `noswap` labels,
-        # then filter ONLY candidate breakout events (maximum sample size + zero swap cheating!).
+        # Predict on ALL bars trained on rolling 5y pure-price `noswap` labels, selecting
+        # entry thresholds strictly inside each fold's inner validation year (`test_yr - 1`).
         pred_l = np.full(len(df), np.nan)
         pred_s = np.full(len(df), np.nan)
+        nested_th_l = np.full(len(df), np.inf)
+        nested_th_s = np.full(len(df), np.inf)
         y_l = df["long_r_noswap"].to_numpy(dtype=np.float64)
         y_s = df["short_r_noswap"].to_numpy(dtype=np.float64)
         last_ml = None
 
-        for test_yr in range(2015, 2027):
+        for test_yr in range(2015, RESERVED_HOLDOUT_YEAR):
             tr_m = (yr_all >= test_yr - 5) & (yr_all < test_yr)
             te_m = yr_all == test_yr
             if tr_m.sum() < 5000 or te_m.sum() < 200:
@@ -201,6 +205,32 @@ def run_meta_labeling(panel: pd.DataFrame, feat_cols: list[str], sym_filter: tup
             te_start = ts_all[te_m].min()
             tr_m = tr_m & (ts_all <= te_start - np.timedelta64(PURGE_BARS, "h"))
             te_eval = te_m & (ts_all >= te_start + np.timedelta64(EMBARGO_BARS, "h"))
+
+            # Inner validation split inside training window to pick thresholds without OOS peeking.
+            sel_th_l, sel_th_s = 0.08, 0.08
+            val_yr = test_yr - 1
+            val_m = tr_m & (yr_all == val_yr)
+            fit_in = tr_m & (yr_all < val_yr)
+            if fit_in.sum() >= 3000 and val_m.sum() >= 200:
+                val_start = ts_all[val_m].min()
+                fit_in = fit_in & (ts_all <= val_start - np.timedelta64(PURGE_BARS, "h")) & (df["er_24"].to_numpy() >= 0.15)
+                val_ev = val_m & (ts_all >= val_start + np.timedelta64(EMBARGO_BARS, "h"))
+                if fit_in.sum() >= 1000 and val_ev.sum() >= 100:
+                    iml, ims = make_model(kind), make_model(kind)
+                    iml.fit(X_all[fit_in], y_l[fit_in])
+                    ims.fit(X_all[fit_in], y_s[fit_in])
+                    vp_l = np.full(len(df), np.nan)
+                    vp_s = np.full(len(df), np.nan)
+                    vp_l[val_ev] = iml.predict(X_all[val_ev])
+                    vp_s[val_ev] = ims.predict(X_all[val_ev])
+                    best_pl, best_ps = -1.0, -1.0
+                    for cand in CAND_THRESHOLDS:
+                        vl = eval_trades(df, val_ev & long_ev & (vp_l >= cand), "long", "1x")
+                        vs = eval_trades(df, val_ev & short_ev & (vp_s >= cand), "short", "1x")
+                        if vl["trades"] >= 15 and vl["pf"] > best_pl:
+                            best_pl, sel_th_l = vl["pf"], cand
+                        if vs["trades"] >= 15 and vs["pf"] > best_ps:
+                            best_ps, sel_th_s = vs["pf"], cand
 
             # Train specifically on breakout-regime rows (|er_24| >= 0.15) to reduce noise!
             tr_fit = tr_m & (df["er_24"].to_numpy() >= 0.15)
@@ -210,9 +240,28 @@ def run_meta_labeling(panel: pd.DataFrame, feat_cols: list[str], sym_filter: tup
             ms.fit(X_all[tr_fit], y_s[tr_fit])
             pred_l[te_eval] = ml.predict(X_all[te_eval])
             pred_s[te_eval] = ms.predict(X_all[te_eval])
+            nested_th_l[te_eval] = sel_th_l
+            nested_th_s[te_eval] = sel_th_s
             last_ml = ml
 
-        for th in (0.00, 0.08, 0.15):
+        # Primary honest nested OOS result (threshold frozen before seeing each test year).
+        keep_l_n = oos_yr_mask & long_ev & (pred_l >= nested_th_l)
+        keep_s_n = oos_yr_mask & short_ev & (pred_s >= nested_th_s)
+        out[f"{kind}_nested_oos"] = {
+            "long_1x": eval_trades(df, keep_l_n, "long", "1x"),
+            "long_15x": eval_trades(df, keep_l_n, "long", "15x"),
+            "long_noswap": eval_trades(df, keep_l_n, "long", "noswap"),
+            "short_1x": eval_trades(df, keep_s_n, "short", "1x"),
+            "short_15x": eval_trades(df, keep_s_n, "short", "15x"),
+            "short_noswap": eval_trades(df, keep_s_n, "short", "noswap"),
+        }
+        print(
+            f"  {kind.upper():5s} NESTED | L: tr={out[f'{kind}_nested_oos']['long_1x']['trades']:4d} PF={out[f'{kind}_nested_oos']['long_1x']['pf']:.2f} "
+            f"| S: tr={out[f'{kind}_nested_oos']['short_1x']['trades']:4d} PF={out[f'{kind}_nested_oos']['short_1x']['pf']:.2f}"
+        )
+
+        # Diagnostic fixed-threshold grid (do not select thresholds from this table).
+        for th in CAND_THRESHOLDS:
             keep_l = oos_yr_mask & long_ev & (pred_l >= th)
             keep_s = oos_yr_mask & short_ev & (pred_s >= th)
             res_l = eval_trades(df, keep_l, "long", "1x")
@@ -221,14 +270,7 @@ def run_meta_labeling(panel: pd.DataFrame, feat_cols: list[str], sym_filter: tup
             res_s = eval_trades(df, keep_s, "short", "1x")
             res_s_15 = eval_trades(df, keep_s, "short", "15x")
             res_s_ns = eval_trades(df, keep_s, "short", "noswap")
-            comb_tr = res_l["trades"] + res_s["trades"]
-            comb_net = res_l["net_usd"] + res_s["net_usd"]
-            print(
-                f"  {kind.upper():5s} th={th:.2f} | L: tr={res_l['trades']:4d} PF={res_l['pf']:.2f} (ns={res_l_ns['pf']:.2f}, 1.5x={res_l_15['pf']:.2f}) "
-                f"| S: tr={res_s['trades']:4d} PF={res_s['pf']:.2f} (ns={res_s_ns['pf']:.2f}, 1.5x={res_s_15['pf']:.2f}) "
-                f"| TOT tr={comb_tr:4d} net=${comb_net:+.0f}"
-            )
-            out[f"{kind}_th{th:.2f}"] = {
+            out[f"{kind}_diag_th{th:.2f}"] = {
                 "long_1x": res_l, "long_15x": res_l_15, "long_noswap": res_l_ns,
                 "short_1x": res_s, "short_15x": res_s_15, "short_noswap": res_s_ns,
             }

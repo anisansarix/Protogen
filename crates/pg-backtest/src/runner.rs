@@ -63,6 +63,16 @@ pub struct StrategyEvaluationReport {
     pub monte_carlo: Option<MonteCarloResult>,
     /// Hard `DEMO_APPROVED` promotion gate outcome.
     pub promotion_gate: PromotionGateOutcome,
+    /// Honest description of how `walk_forward_oos_metrics` was produced.
+    /// Currently `"fixed_param_rolling_slices"` (no parameter fitting) or `"none"`.
+    #[serde(default)]
+    pub validation_mode: String,
+    /// Whether account state resets per slice (`"reset_per_slice"`) or carries over.
+    #[serde(default)]
+    pub slice_account_state: String,
+    /// Number of pre-slice indicator warm-up bars prepended to each rolling slice.
+    #[serde(default)]
+    pub warmup_bars: usize,
     /// `true` when the firm profile enables news blackouts but no historical news calendar
     /// was supplied (results are explicitly news-unfiltered).
     #[serde(default)]
@@ -190,6 +200,8 @@ pub fn run_strategy_evaluation(
         options,
     )?;
 
+    const SLICE_WARMUP_BARS: usize = 250;
+    let mut used_warmup_bars = 0usize;
     let (wf_metrics, wf_folds_count) = match walk_forward_cfg {
         Some(cfg) => {
             let min_len = datasets.iter().map(|d| d.ltf_bars.len()).min().unwrap_or(0);
@@ -197,22 +209,39 @@ pub fn run_strategy_evaluation(
             let mut oos_trades: Vec<TradeRecord> = Vec::new();
             let mut worst_dd = Decimal::ZERO;
             for fold in &folds {
+                let warmup_start = fold.test_start.saturating_sub(SLICE_WARMUP_BARS);
+                used_warmup_bars = used_warmup_bars.max(fold.test_start - warmup_start);
                 let mut sliced: Vec<LoadedSymbolData> = Vec::with_capacity(datasets.len());
+                let mut test_start_utc: Option<chrono::DateTime<chrono::Utc>> = None;
                 for ds in datasets {
-                    let test_slice = ds.ltf_bars[fold.test_start..fold.test_end].to_vec();
+                    let test_bar_utc = ds.ltf_bars[fold.test_start].close_time_utc();
+                    let oos_end_utc = ds.ltf_bars[fold.test_end - 1].close_time_utc();
+                    test_start_utc = Some(match test_start_utc {
+                        Some(prev) => prev.min(test_bar_utc),
+                        None => test_bar_utc,
+                    });
+                    let slice_bars = ds.ltf_bars[warmup_start..fold.test_end].to_vec();
+                    let slice_htf: Vec<UtcBar> = ds
+                        .htf_bars
+                        .iter()
+                        .filter(|b| b.close_time_utc() <= oos_end_utc)
+                        .cloned()
+                        .collect();
                     sliced.push(LoadedSymbolData {
                         instrument: ds.instrument.clone(),
-                        ltf_bars: test_slice,
-                        htf_bars: ds.htf_bars.clone(),
+                        ltf_bars: slice_bars,
+                        htf_bars: slice_htf,
                     });
                 }
+                let mut slice_opts = options.clone();
+                slice_opts.min_entry_time_utc = test_start_utc;
                 let fold_res = run_for_cost(
                     strategy_id,
                     profile,
                     &sliced,
                     &base_cost,
                     &fx_rates,
-                    options,
+                    &slice_opts,
                 )?;
                 if fold_res.metrics.max_trailing_dd_pct > worst_dd {
                     worst_dd = fold_res.metrics.max_trailing_dd_pct;
@@ -296,6 +325,17 @@ pub fn run_strategy_evaluation(
         walk_forward_folds: wf_folds_count,
         monte_carlo: mc_result,
         promotion_gate,
+        validation_mode: if wf_folds_count > 0 {
+            "fixed_param_rolling_slices".to_owned()
+        } else {
+            "none".to_owned()
+        },
+        slice_account_state: if wf_folds_count > 0 {
+            "reset_per_slice".to_owned()
+        } else {
+            "single_run".to_owned()
+        },
+        warmup_bars: used_warmup_bars,
         news_unfiltered: base_res.diagnostics.news_unfiltered,
         by_symbol,
         by_direction,

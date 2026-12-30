@@ -111,6 +111,16 @@ pub struct FuturesEvaluationReport {
     pub monte_carlo: Option<MonteCarloResult>,
     /// Hard `DEMO_APPROVED` promotion gate outcome.
     pub promotion_gate: PromotionGateOutcome,
+    /// Honest description of how `walk_forward_oos_metrics` was produced.
+    /// Currently `"fixed_param_rolling_slices"` (no parameter fitting) or `"none"`.
+    #[serde(default)]
+    pub validation_mode: String,
+    /// Whether account state resets per slice (`"reset_per_slice"`) or carries over.
+    #[serde(default)]
+    pub slice_account_state: String,
+    /// Number of pre-slice indicator warm-up bars prepended to each rolling slice.
+    #[serde(default)]
+    pub warmup_bars: usize,
     /// `true` when multi-symbol futures legs shared ONE account balance, scaling cap,
     /// anti-hedging book, and EOD MLL / soft-DLL state.
     #[serde(default)]
@@ -364,7 +374,10 @@ pub fn run_futures_evaluation(
         .map(|(k, ts)| (k, compute_metrics(&ts, Decimal::ZERO)))
         .collect();
 
-    // Optional purged walk-forward OOS evaluation.
+    // Optional fixed-parameter rolling-slice evaluation with leak-free indicator warm-up.
+    // NOTE: No strategy parameters are fitted on `train_start..train_end`.
+    const SLICE_WARMUP_BARS: usize = 250;
+    let mut used_warmup_bars = 0usize;
     let mut wf_trades: Vec<TradeRecord> = Vec::new();
     let mut wf_max_dd = Decimal::ZERO;
     let mut wf_folds_count = 0usize;
@@ -373,8 +386,14 @@ pub fn run_futures_evaluation(
             let folds = build_walk_forward_folds(ds.ltf_series.bars.len(), cfg);
             for fold in folds {
                 wf_folds_count += 1;
-                let oos_series =
-                    slice_futures_series(&ds.ltf_series, fold.test_start, fold.test_end);
+                let warmup_start = fold.test_start.saturating_sub(SLICE_WARMUP_BARS);
+                used_warmup_bars = used_warmup_bars.max(fold.test_start - warmup_start);
+                let test_start_utc = ds
+                    .ltf_series
+                    .bars
+                    .get(fold.test_start)
+                    .map(|b| b.close_time_utc());
+                let oos_series = slice_futures_series(&ds.ltf_series, warmup_start, fold.test_end);
                 if oos_series.bars.is_empty() {
                     continue;
                 }
@@ -390,12 +409,14 @@ pub fn run_futures_evaluation(
                     ltf_series: oos_series,
                     htf_bars: oos_htf,
                 };
+                let mut slice_opts = options.clone();
+                slice_opts.min_entry_time_utc = test_start_utc;
                 let wf_res = run_one_symbol(
                     strategy_id,
                     profile,
                     &oos_ds,
                     &base_cost,
-                    options,
+                    &slice_opts,
                     &format!("wf_{}", fold.fold_index),
                 )?;
                 if wf_res.metrics.max_trailing_dd_pct > wf_max_dd {
@@ -507,6 +528,17 @@ pub fn run_futures_evaluation(
         walk_forward_folds: wf_folds_count,
         monte_carlo,
         promotion_gate,
+        validation_mode: if wf_folds_count > 0 {
+            "fixed_param_rolling_slices".to_owned()
+        } else {
+            "none".to_owned()
+        },
+        slice_account_state: if wf_folds_count > 0 {
+            "reset_per_slice".to_owned()
+        } else {
+            "single_run".to_owned()
+        },
+        warmup_bars: used_warmup_bars,
         shared_account_portfolio,
         by_symbol,
         by_direction,
