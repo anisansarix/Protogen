@@ -36,8 +36,8 @@ from labels import compute_triple_barrier_labels
 warnings.filterwarnings("ignore", category=UserWarning)
 
 ARTIFACTS_DIR = Path(__file__).resolve().parents[1] / "artifacts"
-PURGE_BARS = 72
-EMBARGO_BARS = 48
+PURGE_BARS = 144  # Wall-clock hours: covers 48 trading H1 bars + weekend/holiday closure (no leakage)
+EMBARGO_BARS = 72
 HORIZON_BARS = 48
 SL_ATR_MULT = 2.0
 TP_R_MULT = 2.0

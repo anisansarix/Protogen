@@ -1,0 +1,145 @@
+{
+  "mode": "futures",
+  "profile_id": "lucid_flex_50k_funded",
+  "program_type": "futures_funded",
+  "strategy_id": "vwap_prevday_fade",
+  "symbols": [
+    "MES",
+    "MGC"
+  ],
+  "timeframe": "M5",
+  "data_source": "databento_glbx_mdp3_ohlcv_1m",
+  "research_only": false,
+  "baseline_metrics": {
+    "total_trades": 218,
+    "winning_trades": 75,
+    "losing_trades": 143,
+    "win_rate_pct": "0.3440",
+    "profit_factor": "0.71",
+    "expectancy_r": "-0.2171",
+    "net_pnl_usd": "-2300.05",
+    "total_commission_usd": "-389.80",
+    "total_swap_usd": "0",
+    "max_trailing_dd_pct": "0.0301",
+    "max_losing_streak": 15
+  },
+  "stress_15x_metrics": {
+    "total_trades": 199,
+    "winning_trades": 70,
+    "losing_trades": 129,
+    "win_rate_pct": "0.3518",
+    "profit_factor": "0.66",
+    "expectancy_r": "-0.2504",
+    "net_pnl_usd": "-2352.69",
+    "total_commission_usd": "-488.10",
+    "total_swap_usd": "0",
+    "max_trailing_dd_pct": "0.0302",
+    "max_losing_streak": 8
+  },
+  "ending_equity_usd": "47699.95",
+  "signals_generated": 1972,
+  "signals_approved": 218,
+  "signals_rejected": 1754,
+  "microscalp_profit_share_pct": "0",
+  "microscalp_halt_latched": false,
+  "simulated_breaches": 0,
+  "soft_dll_pauses": 0,
+  "roll_flattens": 0,
+  "eod_flat_count": 2,
+  "eod_closes_processed": 998,
+  "scaling_tier_rejections": 0,
+  "peak_micro_equivalents_open": 6,
+  "eval_passed": false,
+  "eval_pass_rate": null,
+  "payout_survival_pct": "0.035",
+  "walk_forward_oos_metrics": {
+    "total_trades": 1120,
+    "winning_trades": 382,
+    "losing_trades": 738,
+    "win_rate_pct": "0.3411",
+    "profit_factor": "0.67",
+    "expectancy_r": "-0.2239",
+    "net_pnl_usd": "-14305.20",
+    "total_commission_usd": "-1735.20",
+    "total_swap_usd": "0",
+    "max_trailing_dd_pct": "0.0248",
+    "max_losing_streak": 16
+  },
+  "walk_forward_folds": 40,
+  "monte_carlo": {
+    "simulations": 1000,
+    "payout_survival_pct": "0.035",
+    "breach_pct": "0.965",
+    "timeout_pct": "0",
+    "median_trades_to_payout": 38,
+    "p95_max_dd_pct": "0.0423",
+    "worst_losing_streak": 16
+  },
+  "promotion_gate": {
+    "demo_approved": false,
+    "failures": [
+      "distinct_pairs_tested 2 < required 3",
+      "in_sample_pf 0.71 must be > 1.00",
+      "oos_pf 0.67 < required 1.25",
+      "cost_stress_15x_pf 0.66 must be > 1.05",
+      "max_trailing_dd_pct 0.0248 exceeds 0.0240 safety cap"
+    ],
+    "verdict_label": "MULTI_INSTRUMENT"
+  },
+  "by_symbol": {
+    "MES": {
+      "total_trades": 154,
+      "winning_trades": 55,
+      "losing_trades": 99,
+      "win_rate_pct": "0.3571",
+      "profit_factor": "0.75",
+      "expectancy_r": "-0.2062",
+      "net_pnl_usd": "-1322.25",
+      "total_commission_usd": "-281.00",
+      "total_swap_usd": "0",
+      "max_trailing_dd_pct": "0.0301",
+      "max_losing_streak": 11
+    },
+    "MGC": {
+      "total_trades": 64,
+      "winning_trades": 20,
+      "losing_trades": 44,
+      "win_rate_pct": "0.3125",
+      "profit_factor": "0.63",
+      "expectancy_r": "-0.2434",
+      "net_pnl_usd": "-977.80",
+      "total_commission_usd": "-108.80",
+      "total_swap_usd": "0",
+      "max_trailing_dd_pct": "0.0206",
+      "max_losing_streak": 8
+    }
+  },
+  "by_direction": {
+    "long": {
+      "total_trades": 92,
+      "winning_trades": 31,
+      "losing_trades": 61,
+      "win_rate_pct": "0.3370",
+      "profit_factor": "0.64",
+      "expectancy_r": "-0.2679",
+      "net_pnl_usd": "-1190.80",
+      "total_commission_usd": "-160.80",
+      "total_swap_usd": "0",
+      "max_trailing_dd_pct": "0",
+      "max_losing_streak": 7
+    },
+    "short": {
+      "total_trades": 126,
+      "winning_trades": 44,
+      "losing_trades": 82,
+      "win_rate_pct": "0.3492",
+      "profit_factor": "0.76",
+      "expectancy_r": "-0.1800",
+      "net_pnl_usd": "-1109.25",
+      "total_commission_usd": "-229.00",
+      "total_swap_usd": "0",
+      "max_trailing_dd_pct": "0",
+      "max_losing_streak": 13
+    }
+  }
+}

@@ -303,23 +303,21 @@ impl LiveRuntime {
 
 /// Parses a `get_symbol_spec` JSON payload returned by either `ProtoGenBridge.mq5`
 /// (`server_time_raw` in broker-local time) or mock peers (`updated_at_utc` RFC-3339).
+/// Fails closed on missing, malformed, or DST-ambiguous/nonexistent timestamps.
 fn parse_live_symbol_spec(
     data: &serde_json::Value,
     server_tz: &str,
-    fallback_utc: DateTime<Utc>,
+    _fallback_utc: DateTime<Utc>,
 ) -> Option<LiveSymbolSpec> {
     if let Ok(direct) = serde_json::from_value::<LiveSymbolSpec>(data.clone()) {
         return Some(direct);
     }
     let get_str = |k: &str| data.get(k).and_then(serde_json::Value::as_str);
     let parse_dec = |k: &str| get_str(k)?.parse::<Decimal>().ok();
-    let updated_at_utc = get_str("server_time_raw")
-        .and_then(|raw| parse_broker_naive(raw).ok())
-        .and_then(|naive| {
-            let tz = pg_core::parse_tz(server_tz).ok()?;
-            pg_core::broker_local_to_utc(naive, tz).ok()
-        })
-        .unwrap_or(fallback_utc);
+    let raw_ts = get_str("server_time_raw")?;
+    let naive = parse_broker_naive(raw_ts).ok()?;
+    let tz = pg_core::parse_tz(server_tz).ok()?;
+    let updated_at_utc = pg_core::broker_local_to_utc(naive, tz).ok()?;
 
     Some(LiveSymbolSpec {
         symbol: get_str("symbol")?.to_ascii_uppercase(),
@@ -329,8 +327,8 @@ fn parse_live_symbol_spec(
         volume_min: parse_dec("volume_min")?,
         volume_max: parse_dec("volume_max")?,
         volume_step: parse_dec("volume_step")?,
-        stops_level_points: data.get("stops_level_points")?.as_u64()? as u32,
-        digits: data.get("digits")?.as_u64()? as u8,
+        stops_level_points: u32::try_from(data.get("stops_level_points")?.as_u64()?).ok()?,
+        digits: u8::try_from(data.get("digits")?.as_u64()?).ok()?,
         bid: parse_dec("bid")?,
         ask: parse_dec("ask")?,
         updated_at_utc,

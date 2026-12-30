@@ -1,0 +1,144 @@
+{
+  "mode": "futures",
+  "profile_id": "lucid_flex_50k_funded",
+  "program_type": "futures_funded",
+  "strategy_id": "vwap_prevday_fade",
+  "symbols": [
+    "MES",
+    "MGC"
+  ],
+  "timeframe": "M15",
+  "data_source": "databento_glbx_mdp3_ohlcv_1m",
+  "research_only": false,
+  "baseline_metrics": {
+    "total_trades": 109,
+    "winning_trades": 41,
+    "losing_trades": 68,
+    "win_rate_pct": "0.3761",
+    "profit_factor": "0.60",
+    "expectancy_r": "-0.2104",
+    "net_pnl_usd": "-1225.65",
+    "total_commission_usd": "-129.40",
+    "total_swap_usd": "0",
+    "max_trailing_dd_pct": "0.0290",
+    "max_losing_streak": 8
+  },
+  "stress_15x_metrics": {
+    "total_trades": 107,
+    "winning_trades": 38,
+    "losing_trades": 69,
+    "win_rate_pct": "0.3551",
+    "profit_factor": "0.55",
+    "expectancy_r": "-0.2830",
+    "net_pnl_usd": "-1350.65",
+    "total_commission_usd": "-182.10",
+    "total_swap_usd": "0",
+    "max_trailing_dd_pct": "0.0302",
+    "max_losing_streak": 8
+  },
+  "ending_equity_usd": "48774.35",
+  "signals_generated": 1272,
+  "signals_approved": 109,
+  "signals_rejected": 1163,
+  "microscalp_profit_share_pct": "0",
+  "microscalp_halt_latched": false,
+  "simulated_breaches": 0,
+  "soft_dll_pauses": 0,
+  "roll_flattens": 0,
+  "eod_flat_count": 7,
+  "eod_closes_processed": 998,
+  "scaling_tier_rejections": 0,
+  "peak_micro_equivalents_open": 5,
+  "eval_passed": false,
+  "eval_pass_rate": null,
+  "payout_survival_pct": "0.028",
+  "walk_forward_oos_metrics": {
+    "total_trades": 459,
+    "winning_trades": 169,
+    "losing_trades": 290,
+    "win_rate_pct": "0.3682",
+    "profit_factor": "0.68",
+    "expectancy_r": "-0.1965",
+    "net_pnl_usd": "-5055.95",
+    "total_commission_usd": "-512.20",
+    "total_swap_usd": "0",
+    "max_trailing_dd_pct": "0.0193",
+    "max_losing_streak": 9
+  },
+  "walk_forward_folds": 40,
+  "monte_carlo": {
+    "simulations": 1000,
+    "payout_survival_pct": "0.028",
+    "breach_pct": "0.972",
+    "timeout_pct": "0",
+    "median_trades_to_payout": 40,
+    "p95_max_dd_pct": "0.0423",
+    "worst_losing_streak": 16
+  },
+  "promotion_gate": {
+    "demo_approved": false,
+    "failures": [
+      "distinct_pairs_tested 2 < required 3",
+      "in_sample_pf 0.60 must be > 1.00",
+      "oos_pf 0.68 < required 1.25",
+      "cost_stress_15x_pf 0.55 must be > 1.05"
+    ],
+    "verdict_label": "MULTI_INSTRUMENT"
+  },
+  "by_symbol": {
+    "MES": {
+      "total_trades": 105,
+      "winning_trades": 39,
+      "losing_trades": 66,
+      "win_rate_pct": "0.3714",
+      "profit_factor": "0.61",
+      "expectancy_r": "-0.2102",
+      "net_pnl_usd": "-1164.25",
+      "total_commission_usd": "-123.00",
+      "total_swap_usd": "0",
+      "max_trailing_dd_pct": "0.0290",
+      "max_losing_streak": 8
+    },
+    "MGC": {
+      "total_trades": 4,
+      "winning_trades": 2,
+      "losing_trades": 2,
+      "win_rate_pct": "0.50",
+      "profit_factor": "0.23",
+      "expectancy_r": "-0.2153",
+      "net_pnl_usd": "-61.40",
+      "total_commission_usd": "-6.40",
+      "total_swap_usd": "0",
+      "max_trailing_dd_pct": "0.0016",
+      "max_losing_streak": 2
+    }
+  },
+  "by_direction": {
+    "long": {
+      "total_trades": 46,
+      "winning_trades": 18,
+      "losing_trades": 28,
+      "win_rate_pct": "0.3913",
+      "profit_factor": "0.72",
+      "expectancy_r": "-0.1440",
+      "net_pnl_usd": "-346.60",
+      "total_commission_usd": "-57.60",
+      "total_swap_usd": "0",
+      "max_trailing_dd_pct": "0",
+      "max_losing_streak": 5
+    },
+    "short": {
+      "total_trades": 63,
+      "winning_trades": 23,
+      "losing_trades": 40,
+      "win_rate_pct": "0.3651",
+      "profit_factor": "0.52",
+      "expectancy_r": "-0.2589",
+      "net_pnl_usd": "-879.05",
+      "total_commission_usd": "-71.80",
+      "total_swap_usd": "0",
+      "max_trailing_dd_pct": "0",
+      "max_losing_streak": 10
+    }
+  }
+}

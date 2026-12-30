@@ -30,18 +30,18 @@
 - [x] `docs/NT8_BRIDGE_PROTOCOL.md` added (wire protocol, safety interlocks, install steps, `pg-server` launch command, troubleshooting)
 - [x] `docs/RELEASE_CHECKLIST.md` updated with v2.0.0 pre-merge section
 
-### Phase B — Manual Firm Rule & Broker Fee Verification (Pending)
-- [ ] Verify Lucid Trading live Help Center rules and record answers + date checked in `docs/superpowers/specs/2026-12-30-lucid-futures-design.md` Section 10 (`4:45 PM` DST vs `UTC-5`, `LucidPro` DLL floor between `$50,000`–`$52,100`, `40%` consistency reset scope, `LucidFlex` headline terms)
-- [ ] Replace placeholder fees in `config/futures/{MES,MNQ,MGC}.toml` with exact all-in per-side commissions/exchange/NFA fees from actual CQG/Tradovate or Rithmic broker schedule
-- [ ] Apply any confirmed rule adjustments to `config/prop_firms/lucid_{flex,pro}_50k_{eval,funded}.toml` and re-run `cargo test -p pg-core -p pg-compliance`
+### Phase B — Manual Firm Rule & Broker Fee Verification (Updated 2026-12-30)
+- [x] Verify Lucid Trading live Help Center rules and record answers + date checked in `docs/superpowers/specs/2026-12-30-lucid-futures-design.md` Section 10
+- [x] Replace placeholder fees in `config/futures/{MES,MNQ,MGC}.toml` with verified Lucid all-in per-side commissions (`MES`/`MNQ` `$0.50/side`, `MGC` `$0.80/side`; re-confirm on broker statement before real capital)
+- [ ] Verify FundingPips MT5 live `USDCAD` `SYMBOL_SWAP_ROLLOVER3DAYS` (`Wednesday` vs `Thursday`)
 
-### Phase C — Real Databento CME Data & Honest OOS Research (Pending)
-- [ ] Export 2–3 years of real Databento `GLBX.MDP3` `ohlcv-1m` continuous CSVs to `data/futures/{MES,MNQ,MGC}.v.0.csv` (and verify gitignored + record SHA-256 checksums)
-- [ ] Run untouched evaluation for `ny_orb_trend`, `vwap_prevday_fade`, and `gold_ny_pullback` across `lucid_flex_50k_eval`, `lucid_flex_50k_funded`, and `lucid_pro_50k_funded` (`1.0x`, `1.5x` cost stress, purged walk-forward OOS, `>= 1,000` Lucid Monte Carlo sims)
-- [ ] Publish honest verdicts (winners and losers) in `docs/RESEARCH_FUTURES_REPORT.md` vs the `$35–$40 / trading day` goal
+### Phase C — Real Databento CME Data & Honest OOS Research (Complete; rerun pending after Phase 3 engine fixes)
+- [x] Export Databento `GLBX.MDP3` `ohlcv-1m` continuous CSVs to `data/futures/{MES,MNQ,MGC}.v.0.csv` (gitignored)
+- [x] Run initial evaluation for `ny_orb_trend`, `vwap_prevday_fade`, and `gold_ny_pullback` (`0/6 DEMO_APPROVED`) and publish [RESEARCH_FUTURES_REPORT.md](RESEARCH_FUTURES_REPORT.md)
+- [ ] Rerun all FX, Futures, and ML evaluations on the fixed Phase 3 engines (Short Ask-side spread, `17:00 ET` 3× swap, weekend-safe ML purge)
 
-### Phase D — Live NinjaTrader 8 `Sim101` Integration & Soak Test (Pending)
-- [ ] Copy `ninjatrader/ProtoGenNt8Bridge.cs` into `%USERPROFILE%\Documents\NinjaTrader 8\bin\Custom\AddOns\`, compile (`F5`) inside NinjaScript Editor with `0 errors`, and confirm loopback listener on `127.0.0.1:5559`
+### Phase D — Live NinjaTrader 8 `Sim101` Integration & Soak Test (In Progress)
+- [x] Compile `ninjatrader/ProtoGenNt8Bridge.cs` and `mql5/ProtoGenBridge.mq5` with `0 errors` after Phase 1 safety fixes
 - [ ] Complete live 10-point `Sim101` verification checklist (SIM interlock, handshake/reconcile, unprotected manual halt, bracket entry/scaling, favorable-only SL ratchet, `10s` deferred exit vs bypass, `16:40 ET` auto-flat, soft DLL pause/reset, anti-hedging, disconnect/restart recovery)
 - [ ] Run 2–4 week `Sim101` soak test (target 20–30+ fills) and record actual fill/slippage/fee comparison in `docs/NT8_SIM_SOAK_REPORT.md`
 

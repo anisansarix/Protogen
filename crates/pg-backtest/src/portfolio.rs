@@ -113,7 +113,7 @@ pub fn run_portfolio_backtest(
     let mut rejection_reasons: BTreeMap<String, usize> = BTreeMap::new();
 
     for (now_utc, leg_idx, bar_idx) in events {
-        let bar_date = now_utc.date_naive();
+        let rollover_date = CostModel::fx_rollover_date_ny(now_utc);
         let (bar, spread, slippage, inst_clone) = {
             let leg = &legs[leg_idx];
             let b = &leg.ltf_bars[bar_idx];
@@ -127,21 +127,21 @@ pub fn run_portfolio_backtest(
         last_close_by_leg[leg_idx] = Some(bar.close);
         let quote_to_usd = fx_rates.quote_to_usd(inst_clone.quote_currency, now_utc)?;
 
-        // 1. Accrue overnight swap (incl. 3x Wednesday) on rollover boundary.
+        // 1. Accrue overnight swap (incl. 3x Wednesday) on 17:00 America/New_York rollover boundary.
         if let Some(pos) = active_by_leg[leg_idx].as_mut() {
-            if bar_date > pos.last_rollover_date {
-                let swap = cost_model.overnight_swap_usd(
+            if rollover_date > pos.last_rollover_date {
+                let swap = cost_model.overnight_swap_for_session_usd(
                     &inst_clone,
                     pos.direction,
                     pos.lot_size,
-                    now_utc,
+                    rollover_date,
                 );
                 pos.accrued_swap_usd += swap;
-                pos.last_rollover_date = bar_date;
+                pos.last_rollover_date = rollover_date;
             }
         }
 
-        // 2. Worst-case intra-bar SL/TP checks (SL checked BEFORE TP).
+        // 2. Worst-case intra-bar SL/TP checks (SL checked BEFORE TP; Short triggers & exits on Ask = Bid + spread).
         let mut exit_fill: Option<(Decimal, &'static str)> = None;
         if let Some(pos) = active_by_leg[leg_idx].as_ref() {
             match pos.direction {
@@ -156,11 +156,14 @@ pub fn run_portfolio_backtest(
                     }
                 }
                 Direction::Short => {
-                    if bar.high >= pos.stop_loss {
-                        let base_fill = bar.open.max(pos.stop_loss);
+                    let ask_open = bar.open + spread;
+                    let ask_high = bar.high + spread;
+                    let ask_low = bar.low + spread;
+                    if ask_high >= pos.stop_loss {
+                        let base_fill = ask_open.max(pos.stop_loss);
                         exit_fill = Some((base_fill + slippage, "stop_loss"));
                     } else if let Some(tp) = pos.take_profit {
-                        if bar.low <= tp {
+                        if ask_low <= tp {
                             exit_fill = Some((tp + slippage, "take_profit"));
                         }
                     }
@@ -215,9 +218,10 @@ pub fn run_portfolio_backtest(
                     let li = pos.leg_index;
                     let mark = last_close_by_leg[li].unwrap_or(pos.entry_price);
                     let slp = cost_model.slippage_price(legs[li].instrument);
+                    let spr = if li == leg_idx { spread } else { Decimal::ZERO };
                     let fill = match pos.direction {
                         Direction::Long => mark - slp,
-                        Direction::Short => mark + slp,
+                        Direction::Short => mark + spr + slp,
                     };
                     let q_rate = fx_rates
                         .quote_to_usd(pos.quote_currency, now_utc)
@@ -263,7 +267,7 @@ pub fn run_portfolio_backtest(
                 if let Some(pos) = active_by_leg[leg_idx].take() {
                     let fill = match pos.direction {
                         Direction::Long => bar.close - slippage,
-                        Direction::Short => bar.close + slippage,
+                        Direction::Short => bar.close + spread + slippage,
                     };
                     let trade = close_leg_position(pos, fill, quote_to_usd, now_utc, "eod_flat");
                     balance += trade.net_pnl_usd;
@@ -383,7 +387,7 @@ pub fn run_portfolio_backtest(
                             opened_at_utc: now_utc,
                             commission_usd: comm,
                             accrued_swap_usd: Decimal::ZERO,
-                            last_rollover_date: bar_date,
+                            last_rollover_date: rollover_date,
                             entry_quote_to_usd: quote_to_usd,
                         });
                         trades_today_by_leg[leg_idx] += 1;
@@ -404,10 +408,15 @@ pub fn run_portfolio_backtest(
         if let Some(pos) = slot.take() {
             let li = pos.leg_index;
             if let Some(last_bar) = legs[li].ltf_bars.last() {
+                let spr = cost_model.spread_price(
+                    legs[li].instrument,
+                    last_bar.spread_points,
+                    last_bar.session,
+                );
                 let slp = cost_model.slippage_price(legs[li].instrument);
                 let fill = match pos.direction {
                     Direction::Long => last_bar.close - slp,
-                    Direction::Short => last_bar.close + slp,
+                    Direction::Short => last_bar.close + spr + slp,
                 };
                 let q_rate = fx_rates
                     .quote_to_usd(pos.quote_currency, last_bar.close_time_utc())

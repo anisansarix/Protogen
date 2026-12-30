@@ -1,7 +1,8 @@
 //! Realistic execution cost model: session-aware spread, adverse slippage,
 //! round-trip commission, and overnight swap including **3x Wednesday swap**.
 
-use chrono::{DateTime, Datelike, Utc, Weekday};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc, Weekday};
+use chrono_tz::America::New_York;
 use pg_core::{Direction, InstrumentConfig, TradingSession};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -78,16 +79,25 @@ impl CostModel {
         -(instrument.commission_per_lot_rt_usd * lot_size * self.cost_stress_mult).abs()
     }
 
-    /// Computes overnight swap USD accrued when crossing a rollover date boundary.
+    /// Computes the FX rollover session date anchored to `17:00 America/New_York` (DST-aware).
     ///
-    /// Applies **3x swap** on the instrument's triple-swap weekday (Wednesday by default).
+    /// A position held across `17:00 ET` on Wednesday transitions to rollover session date
+    /// Wednesday, triggering the 3x swap multiplier (NOT Tuesday->Wednesday `00:00 UTC`).
     #[must_use]
-    pub fn overnight_swap_usd(
+    pub fn fx_rollover_date_ny(utc: DateTime<Utc>) -> NaiveDate {
+        let ny = utc.with_timezone(&New_York);
+        (ny + Duration::hours(7)).date_naive() - Duration::days(1)
+    }
+
+    /// Computes overnight swap USD for an explicit closing NY rollover session date.
+    /// Applies `cost_stress_mult` to negative (cost) swaps only, never inflating positive carry.
+    #[must_use]
+    pub fn overnight_swap_for_session_usd(
         &self,
         instrument: &InstrumentConfig,
         direction: Direction,
         lot_size: Decimal,
-        rollover_utc: DateTime<Utc>,
+        rollover_session_date: NaiveDate,
     ) -> Decimal {
         if !self.model_swap {
             return Decimal::ZERO;
@@ -99,12 +109,36 @@ impl CostModel {
         let is_triple = matches!(
             (
                 instrument.triple_swap_weekday.as_str(),
-                rollover_utc.weekday()
+                rollover_session_date.weekday()
             ),
             ("Wednesday", Weekday::Wed) | ("Thursday", Weekday::Thu) | ("Friday", Weekday::Fri)
         );
         let mult = if is_triple { dec!(3) } else { Decimal::ONE };
-        per_lot * lot_size * mult
+        let raw = per_lot * lot_size * mult;
+        if raw < Decimal::ZERO {
+            raw * self.cost_stress_mult
+        } else {
+            raw
+        }
+    }
+
+    /// Computes overnight swap USD accrued when crossing a rollover date boundary.
+    ///
+    /// Applies **3x swap** on the instrument's triple-swap weekday (Wednesday by default).
+    #[must_use]
+    pub fn overnight_swap_usd(
+        &self,
+        instrument: &InstrumentConfig,
+        direction: Direction,
+        lot_size: Decimal,
+        rollover_utc: DateTime<Utc>,
+    ) -> Decimal {
+        self.overnight_swap_for_session_usd(
+            instrument,
+            direction,
+            lot_size,
+            rollover_utc.date_naive(),
+        )
     }
 }
 
@@ -145,6 +179,51 @@ mod tests {
             cost.stressed_15x()
                 .commission_round_trip_usd(&inst, dec!(1.00)),
             dec!(-7.50)
+        );
+    }
+
+    #[test]
+    fn fx_rollover_date_ny_charges_3x_wednesday_and_not_tuesday_utc_midnight() {
+        let inst = load_eurusd();
+        let cost = CostModel::default();
+        // Tue 23:30 UTC (19:30 EDT) -> Wed 00:15 UTC (20:15 EDT): same NY rollover session (Tue).
+        let tue_2330 = Utc.with_ymd_and_hms(2026, 6, 16, 23, 30, 0).unwrap();
+        let wed_0015 = Utc.with_ymd_and_hms(2026, 6, 17, 0, 15, 0).unwrap();
+        assert_eq!(
+            CostModel::fx_rollover_date_ny(tue_2330),
+            CostModel::fx_rollover_date_ny(wed_0015)
+        );
+
+        // Wed 20:00 UTC (16:00 EDT) -> Wed 22:00 UTC (18:00 EDT): crosses 17:00 ET Wednesday rollover -> 3x swap.
+        let wed_2000 = Utc.with_ymd_and_hms(2026, 6, 17, 20, 0, 0).unwrap();
+        let wed_2200 = Utc.with_ymd_and_hms(2026, 6, 17, 22, 0, 0).unwrap();
+        let d_before = CostModel::fx_rollover_date_ny(wed_2000);
+        let d_after = CostModel::fx_rollover_date_ny(wed_2200);
+        assert!(d_after > d_before);
+        assert_eq!(d_after.weekday(), Weekday::Wed);
+        assert_eq!(
+            cost.overnight_swap_for_session_usd(&inst, Direction::Long, dec!(1.00), d_after),
+            cost.overnight_swap_for_session_usd(&inst, Direction::Long, dec!(1.00), d_before)
+                * dec!(3)
+        );
+        // Stress multiplier scales negative swap cost (1.5x) without inflating positive swap.
+        assert_eq!(
+            cost.stressed_15x().overnight_swap_for_session_usd(
+                &inst,
+                Direction::Long,
+                dec!(1.00),
+                d_after
+            ),
+            dec!(-29.25)
+        );
+        assert_eq!(
+            cost.stressed_15x().overnight_swap_for_session_usd(
+                &inst,
+                Direction::Short,
+                dec!(1.00),
+                d_before
+            ),
+            inst.swap_short_usd_per_lot
         );
     }
 }

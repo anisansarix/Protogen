@@ -99,14 +99,24 @@ export function CommandCenterView({
               />
               <span
                 className="absolute inset-y-0 w-0.5 bg-[var(--caution-fg)]"
-                style={{ left: '66.7%' }}
-                title="Entry halt at 2.0%"
+                style={{
+                  left: `${gaugeWidthPct(
+                    String(Number(account.sodEquity) * Number(account.dailyLossEntryHaltPct)),
+                    account.dailyLossLimitUsd,
+                  )}%`,
+                }}
+                title={`Entry halt at ${formatPctFromFraction(account.dailyLossEntryHaltPct, 1)}`}
                 aria-hidden="true"
               />
               <span
                 className="absolute inset-y-0 w-0.5 bg-[var(--halt-fg)]"
-                style={{ left: '86.7%' }}
-                title="Emergency flatten at 2.6%"
+                style={{
+                  left: `${gaugeWidthPct(
+                    String(Number(account.sodEquity) * Number(account.dailyLossFlattenPct)),
+                    account.dailyLossLimitUsd,
+                  )}%`,
+                }}
+                title={`Emergency flatten at ${formatPctFromFraction(account.dailyLossFlattenPct, 1)}`}
                 aria-hidden="true"
               />
             </div>

@@ -1,0 +1,156 @@
+{
+  "mode": "futures",
+  "profile_id": "lucid_flex_50k_funded",
+  "program_type": "futures_funded",
+  "strategy_id": "ny_orb_trend",
+  "symbols": [
+    "MES",
+    "MNQ",
+    "MGC"
+  ],
+  "timeframe": "M15",
+  "data_source": "databento_glbx_mdp3_ohlcv_1m",
+  "research_only": false,
+  "baseline_metrics": {
+    "total_trades": 178,
+    "winning_trades": 73,
+    "losing_trades": 105,
+    "win_rate_pct": "0.4101",
+    "profit_factor": "1.03",
+    "expectancy_r": "0.0094",
+    "net_pnl_usd": "175.50",
+    "total_commission_usd": "-193.00",
+    "total_swap_usd": "0",
+    "max_trailing_dd_pct": "0.0099",
+    "max_losing_streak": 8
+  },
+  "stress_15x_metrics": {
+    "total_trades": 172,
+    "winning_trades": 69,
+    "losing_trades": 103,
+    "win_rate_pct": "0.4012",
+    "profit_factor": "0.92",
+    "expectancy_r": "-0.0465",
+    "net_pnl_usd": "-450.16",
+    "total_commission_usd": "-277.50",
+    "total_swap_usd": "0",
+    "max_trailing_dd_pct": "0.0134",
+    "max_losing_streak": 8
+  },
+  "ending_equity_usd": "50175.50",
+  "signals_generated": 1277,
+  "signals_approved": 178,
+  "signals_rejected": 1099,
+  "microscalp_profit_share_pct": "0",
+  "microscalp_halt_latched": false,
+  "simulated_breaches": 0,
+  "soft_dll_pauses": 0,
+  "roll_flattens": 0,
+  "eod_flat_count": 14,
+  "eod_closes_processed": 1724,
+  "scaling_tier_rejections": 0,
+  "peak_micro_equivalents_open": 3,
+  "eval_passed": false,
+  "eval_pass_rate": null,
+  "payout_survival_pct": "0.487",
+  "walk_forward_oos_metrics": {
+    "total_trades": 151,
+    "winning_trades": 62,
+    "losing_trades": 89,
+    "win_rate_pct": "0.4106",
+    "profit_factor": "0.99",
+    "expectancy_r": "-0.0175",
+    "net_pnl_usd": "-32.75",
+    "total_commission_usd": "-162.00",
+    "total_swap_usd": "0",
+    "max_trailing_dd_pct": "0.0083",
+    "max_losing_streak": 8
+  },
+  "walk_forward_folds": 70,
+  "monte_carlo": {
+    "simulations": 1000,
+    "payout_survival_pct": "0.487",
+    "breach_pct": "0.513",
+    "timeout_pct": "0",
+    "median_trades_to_payout": 74,
+    "p95_max_dd_pct": "0.0422",
+    "worst_losing_streak": 16
+  },
+  "promotion_gate": {
+    "demo_approved": false,
+    "failures": [
+      "oos_pf 0.99 < required 1.25",
+      "cost_stress_15x_pf 0.92 must be > 1.05"
+    ],
+    "verdict_label": "MULTI_INSTRUMENT"
+  },
+  "by_symbol": {
+    "MES": {
+      "total_trades": 175,
+      "winning_trades": 72,
+      "losing_trades": 103,
+      "win_rate_pct": "0.4114",
+      "profit_factor": "1.02",
+      "expectancy_r": "0.0051",
+      "net_pnl_usd": "135.00",
+      "total_commission_usd": "-190.00",
+      "total_swap_usd": "0",
+      "max_trailing_dd_pct": "0.0099",
+      "max_losing_streak": 8
+    },
+    "MGC": {
+      "total_trades": 0,
+      "winning_trades": 0,
+      "losing_trades": 0,
+      "win_rate_pct": "0",
+      "profit_factor": "0",
+      "expectancy_r": "0",
+      "net_pnl_usd": "0",
+      "total_commission_usd": "0",
+      "total_swap_usd": "0",
+      "max_trailing_dd_pct": "0",
+      "max_losing_streak": 0
+    },
+    "MNQ": {
+      "total_trades": 3,
+      "winning_trades": 1,
+      "losing_trades": 2,
+      "win_rate_pct": "0.3333",
+      "profit_factor": "2.53",
+      "expectancy_r": "0.2612",
+      "net_pnl_usd": "40.50",
+      "total_commission_usd": "-3.00",
+      "total_swap_usd": "0",
+      "max_trailing_dd_pct": "0.0006",
+      "max_losing_streak": 2
+    }
+  },
+  "by_direction": {
+    "long": {
+      "total_trades": 144,
+      "winning_trades": 64,
+      "losing_trades": 80,
+      "win_rate_pct": "0.4444",
+      "profit_factor": "1.19",
+      "expectancy_r": "0.0883",
+      "net_pnl_usd": "797.75",
+      "total_commission_usd": "-157.00",
+      "total_swap_usd": "0",
+      "max_trailing_dd_pct": "0",
+      "max_losing_streak": 6
+    },
+    "short": {
+      "total_trades": 34,
+      "winning_trades": 9,
+      "losing_trades": 25,
+      "win_rate_pct": "0.2647",
+      "profit_factor": "0.57",
+      "expectancy_r": "-0.3249",
+      "net_pnl_usd": "-622.25",
+      "total_commission_usd": "-36.00",
+      "total_swap_usd": "0",
+      "max_trailing_dd_pct": "0",
+      "max_losing_streak": 11
+    }
+  }
+}

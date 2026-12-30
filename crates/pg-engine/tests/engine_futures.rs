@@ -197,7 +197,7 @@ fn sim_port_executes_bracket_sl_tp_fees_and_1640_et_auto_flat() {
         .unwrap();
 
     // Trigger TP 30s later: 5860.50 - 5850.50 = +10.00 pts = 40 ticks * $1.25 * 2 = +$100.00 gross.
-    // Fees: 2 contracts * 2 sides * (comm $0.25 + exch $0.35 + nfa $0.02) = -$1.00 comm, -$1.48 fees.
+    // Fees (verified Lucid MES.toml schedule): 2 contracts * 2 sides * (comm $0.50 + exch $0.00 + nfa $0.00) = -$2.00 comm, $0.00 fees.
     let t_tp = t_open + chrono::Duration::seconds(30);
     sim.process_tick("MESM26", dec!(5860.50), dec!(5860.75), t_tp);
 
@@ -211,10 +211,10 @@ fn sim_port_executes_bracket_sl_tp_fees_and_1640_et_auto_flat() {
         .expect("expected TP fill");
     assert_eq!(fill.hold_duration_secs, 30);
     assert_eq!(fill.gross_pnl_usd, dec!(100.00));
-    assert_eq!(fill.commission_usd, dec!(-1.00));
-    assert_eq!(fill.fees_usd, dec!(-1.48));
-    assert_eq!(fill.net_pnl_usd(), dec!(97.52));
-    assert_eq!(sim.balance(), dec!(50097.52));
+    assert_eq!(fill.commission_usd, dec!(-2.00));
+    assert_eq!(fill.fees_usd, dec!(0.00));
+    assert_eq!(fill.net_pnl_usd(), dec!(98.00));
+    assert_eq!(sim.balance(), dec!(50098.00));
 
     // Open another position and advance wall-clock to 16:40 EDT (20:40 UTC) -> auto-flat!
     let t_entry2 = Utc.with_ymd_and_hms(2026, 6, 15, 20, 20, 0).unwrap();
@@ -781,7 +781,7 @@ fn nt8_execution_adapter_full_mock_peer_lifecycle() {
                     stream
                         .write_all(&nt8_encode_frame(&fill_ev).unwrap())
                         .unwrap();
-                    serde_json::json!({ "position_id": "nt8-2" })
+                    serde_json::json!({ "order_id": "nt8-2", "symbol": "MESM26", "quantity": 1, "oco_group": "oco-1" })
                 }
                 Nt8Command::ModifySl { .. }
                 | Nt8Command::ClosePosition { .. }
@@ -890,7 +890,9 @@ fn mt5_execution_adapter_full_mock_peer_lifecycle() {
                     }],
                     "deals": []
                 }),
-                BridgeCommand::OrderSend { .. } => serde_json::json!({ "ticket": 88 }),
+                BridgeCommand::OrderSend { .. } => {
+                    serde_json::json!({ "retcode": 10009, "order": 88, "deal": 88, "filled_volume": "0.10", "fill_price": "2350.00", "comment": "ok" })
+                }
                 BridgeCommand::ModifySltp { .. } | BridgeCommand::ClosePosition { .. } => {
                     serde_json::json!({ "ok": true })
                 }

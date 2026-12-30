@@ -202,19 +202,18 @@ pub fn run_strategy_evaluation(
                         htf_bars: ds.htf_bars.clone(),
                     });
                 }
-                if let Ok(fold_res) = run_for_cost(
+                let fold_res = run_for_cost(
                     strategy_id,
                     profile,
                     &sliced,
                     &base_cost,
                     &fx_rates,
                     options,
-                ) {
-                    if fold_res.metrics.max_trailing_dd_pct > worst_dd {
-                        worst_dd = fold_res.metrics.max_trailing_dd_pct;
-                    }
-                    oos_trades.extend(fold_res.trades);
+                )?;
+                if fold_res.metrics.max_trailing_dd_pct > worst_dd {
+                    worst_dd = fold_res.metrics.max_trailing_dd_pct;
                 }
+                oos_trades.extend(fold_res.trades);
             }
             if folds.is_empty() {
                 (None, 0)
@@ -235,22 +234,20 @@ pub fn run_strategy_evaluation(
         strategy_id: strategy_id.to_owned(),
         distinct_pairs_tested: datasets.len(),
         in_sample_pf: base_res.metrics.profit_factor,
-        oos_trades: if wf_metrics.is_some() {
-            gate_metrics.total_trades
-        } else {
-            0
-        },
-        oos_pf: gate_metrics.profit_factor,
+        oos_trades: wf_metrics.as_ref().map_or(0, |m| m.total_trades),
+        oos_pf: wf_metrics
+            .as_ref()
+            .map_or(Decimal::ZERO, |m| m.profit_factor),
         cost_stress_15x_pf: stress_res.metrics.profit_factor,
         swap_modeled: base_cost.model_swap,
         max_trailing_dd_pct: gate_metrics.max_trailing_dd_pct,
-        max_portfolio_correlation: dec!(0.30),
+        max_portfolio_correlation: compute_max_pairwise_daily_corr(&base_res.trades),
         swap_required: true,
         max_dd_cap_pct: dec!(0.0300),
         min_instruments: 3,
         single_instrument_only: false,
         microscalp_profit_share_pct: Decimal::ZERO,
-        simulated_breaches: 0,
+        simulated_breaches: base_res.diagnostics.emergency_flattens,
     });
 
     let mut sym_groups: BTreeMap<String, Vec<TradeRecord>> = BTreeMap::new();
@@ -330,4 +327,63 @@ fn run_for_cost(
         .collect();
 
     run_portfolio_backtest("eval_account", profile, legs, cost_model, fx_rates, options)
+}
+
+/// Computes the maximum absolute pairwise daily-PnL Pearson correlation across symbols
+/// in `trades` using exact `Decimal` arithmetic (`0` when fewer than 2 symbols overlap).
+pub fn compute_max_pairwise_daily_corr(trades: &[TradeRecord]) -> Decimal {
+    use std::collections::BTreeSet;
+    let mut by_sym: BTreeMap<&str, BTreeMap<chrono::NaiveDate, Decimal>> = BTreeMap::new();
+    for tr in trades {
+        *by_sym
+            .entry(tr.symbol.as_str())
+            .or_default()
+            .entry(tr.exit_time_utc.date_naive())
+            .or_insert(Decimal::ZERO) += tr.net_pnl_usd;
+    }
+    let syms: Vec<&str> = by_sym.keys().copied().collect();
+    let mut max_abs = Decimal::ZERO;
+    for i in 0..syms.len() {
+        for j in (i + 1)..syms.len() {
+            let a = &by_sym[syms[i]];
+            let b = &by_sym[syms[j]];
+            let mut dates: BTreeSet<chrono::NaiveDate> = BTreeSet::new();
+            for d in a.keys() {
+                dates.insert(*d);
+            }
+            for d in b.keys() {
+                dates.insert(*d);
+            }
+            if dates.len() < 3 {
+                continue;
+            }
+            let n = Decimal::from(dates.len());
+            let mut sum_a = Decimal::ZERO;
+            let mut sum_b = Decimal::ZERO;
+            for d in &dates {
+                sum_a += a.get(d).copied().unwrap_or(Decimal::ZERO);
+                sum_b += b.get(d).copied().unwrap_or(Decimal::ZERO);
+            }
+            let mean_a = sum_a / n;
+            let mean_b = sum_b / n;
+            let mut cov = Decimal::ZERO;
+            let mut var_a = Decimal::ZERO;
+            let mut var_b = Decimal::ZERO;
+            for d in &dates {
+                let da = a.get(d).copied().unwrap_or(Decimal::ZERO) - mean_a;
+                let db = b.get(d).copied().unwrap_or(Decimal::ZERO) - mean_b;
+                cov += da * db;
+                var_a += da * da;
+                var_b += db * db;
+            }
+            let denom = pg_strategy::decimal_sqrt(var_a * var_b).unwrap_or(Decimal::ZERO);
+            if denom > Decimal::ZERO {
+                let corr = (cov / denom).abs().min(Decimal::ONE).round_dp(4);
+                if corr > max_abs {
+                    max_abs = corr;
+                }
+            }
+        }
+    }
+    max_abs
 }

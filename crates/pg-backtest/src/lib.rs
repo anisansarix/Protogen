@@ -41,7 +41,7 @@ pub use monte_carlo::{
 };
 pub use portfolio::{run_portfolio_backtest, PortfolioLeg};
 pub use runner::{
-    build_builtin_strategy, run_strategy_evaluation, LoadedSymbolData, StrategyEvaluationReport,
-    BUILTIN_STRATEGIES,
+    build_builtin_strategy, compute_max_pairwise_daily_corr, run_strategy_evaluation,
+    LoadedSymbolData, StrategyEvaluationReport, BUILTIN_STRATEGIES,
 };
 pub use walk_forward::{build_walk_forward_folds, WalkForwardConfig, WalkForwardFold};

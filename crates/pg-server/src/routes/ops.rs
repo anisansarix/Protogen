@@ -4,7 +4,7 @@
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Json;
 use chrono::Utc;
 use pg_compliance::{
@@ -26,6 +26,9 @@ pub struct UpdateNewsRequest {
     pub source: String,
     /// Full list of upcoming economic events.
     pub events: Vec<NewsEvent>,
+    /// Explicit confirmation required when saving an empty calendar (prevents accidental blackout disarm).
+    #[serde(default)]
+    pub allow_empty_week: bool,
 }
 
 fn default_source() -> String {
@@ -99,23 +102,39 @@ pub async fn put_news(
     State(state): State<AppState>,
     Json(req): Json<UpdateNewsRequest>,
 ) -> Response {
+    if req.events.is_empty() && !req.allow_empty_week {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            "refusing empty news calendar without allow_empty_week=true (fail-closed guard)",
+        );
+    }
+    let mut seen_ids = std::collections::BTreeSet::new();
+    for ev in &req.events {
+        if !seen_ids.insert(&ev.id) {
+            return err_response(
+                StatusCode::BAD_REQUEST,
+                format!("duplicate news event id '{}'", ev.id),
+            );
+        }
+    }
     let now = Utc::now();
+    // Write SQLite transaction FIRST so constraint failures never leave calendar.json diverged.
+    {
+        let Ok(mut store) = state.store.lock() else {
+            return err_response(StatusCode::INTERNAL_SERVER_ERROR, "store lock poisoned");
+        };
+        if let Err(err) = store.save_news_events(&req.events, now, &req.source) {
+            return err_response(StatusCode::INTERNAL_SERVER_ERROR, err);
+        }
+        let _ = store.log_system_audit_now(
+            "news_calendar_updated",
+            &format!("{} events saved from {}", req.events.len(), req.source),
+        );
+    }
     let cal_path = state.news_calendar_path();
     if let Err(err) = save_news_calendar(&cal_path, &req.events, now, &req.source) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
     }
-    let Ok(mut store) = state.store.lock() else {
-        return err_response(StatusCode::INTERNAL_SERVER_ERROR, "store lock poisoned");
-    };
-    if let Err(err) = store.save_news_events(&req.events, now, &req.source) {
-        return err_response(StatusCode::INTERNAL_SERVER_ERROR, err);
-    }
-    let _ = store.log_audit_now(
-        "system",
-        "news_calendar_updated",
-        &format!("{} events saved from {}", req.events.len(), req.source),
-    );
-    drop(store);
 
     state.emit(
         "news",
@@ -263,7 +282,22 @@ pub async fn export_brief(
 }
 
 /// `GET /api/v1/ws/events`
-pub async fn ws_events(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {
+pub async fn ws_events(
+    headers: axum::http::HeaderMap,
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+) -> Response {
+    if let Some(origin) = headers.get(axum::http::header::ORIGIN) {
+        let Ok(origin_str) = origin.to_str() else {
+            return err_response(StatusCode::FORBIDDEN, "invalid WebSocket Origin header");
+        };
+        if !crate::routes::ALLOWED_ORIGINS.contains(&origin_str) {
+            return err_response(
+                StatusCode::FORBIDDEN,
+                "forbidden: disallowed WebSocket Origin (CSWSH guard)",
+            );
+        }
+    }
     ws.on_upgrade(move |socket| handle_ws(socket, state))
 }
 

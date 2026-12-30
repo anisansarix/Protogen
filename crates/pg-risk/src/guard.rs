@@ -198,7 +198,38 @@ impl RiskGuard {
 
         // 1. Compliance gate (DD limits, daily profit lock, currency news blackout).
         if !ctx.compliance.can_open_new_entry {
-            reasons.extend(ctx.compliance.block_reasons.clone());
+            if ctx.compliance.block_reasons.is_empty() {
+                reasons.push("compliance gate blocked new entry".to_owned());
+            } else {
+                reasons.extend(ctx.compliance.block_reasons.clone());
+            }
+        }
+
+        // 1b. Verify live broker spec matches requested instrument.
+        if !ctx
+            .live_spec
+            .symbol
+            .eq_ignore_ascii_case(&ctx.instrument.symbol)
+        {
+            reasons.push(format!(
+                "live_spec symbol mismatch: expected {}, got {}",
+                ctx.instrument.symbol, ctx.live_spec.symbol
+            ));
+        }
+
+        // 1b. Validate live broker spec matches futures contract.
+        if let Err(err) = ctx.live_spec.validate() {
+            reasons.push(format!("invalid live broker spec: {err}"));
+        }
+        if !ctx
+            .live_spec
+            .symbol
+            .eq_ignore_ascii_case(&ctx.instrument.symbol)
+        {
+            reasons.push(format!(
+                "live_spec symbol mismatch: expected {}, got {}",
+                ctx.instrument.symbol, ctx.live_spec.symbol
+            ));
         }
 
         // 2. Fail-closed stale tick check.
@@ -382,6 +413,21 @@ impl RiskGuard {
             reasons.push("evaluation passed; awaiting funded promotion".to_owned());
         }
 
+        // 1b. Validate live broker spec matches futures contract.
+        if let Err(err) = ctx.live_spec.validate() {
+            reasons.push(format!("invalid live broker spec: {err}"));
+        }
+        if !ctx
+            .live_spec
+            .symbol
+            .eq_ignore_ascii_case(&ctx.instrument.symbol)
+        {
+            reasons.push(format!(
+                "live_spec symbol mismatch: expected {}, got {}",
+                ctx.instrument.symbol, ctx.live_spec.symbol
+            ));
+        }
+
         // 2. Fail-closed stale tick check.
         let tick_age_secs = (ctx.now_utc - ctx.live_spec.updated_at_utc).num_seconds();
         if tick_age_secs > ctx.max_tick_age_seconds || tick_age_secs < -5 {
@@ -445,7 +491,16 @@ impl RiskGuard {
             ctx.max_contracts_cap
         };
 
-        // 8. Fee-inclusive integer contract floor sizing capped by DLL and MLL room.
+        // 8. Fee-inclusive integer contract floor sizing capped by REMAINING DLL and MLL room
+        //    (existing open positions' stop-loss risk MUST be subtracted first).
+        let open_sl_risk_usd = current_exposure
+            .total_open_risk_pct
+            .saturating_mul(ctx.effective_equity)
+            .max(Decimal::ZERO);
+        let remaining_dll_room_usd =
+            (ctx.compliance.daily_loss_room_usd - open_sl_risk_usd).max(Decimal::ZERO);
+        let remaining_mll_room_usd =
+            (ctx.compliance.overall_dd_room_usd - open_sl_risk_usd).max(Decimal::ZERO);
         let sizing = compute_futures_contracts(&FuturesSizingInput {
             effective_equity: ctx.effective_equity,
             base_risk_pct: ctx.profile.default_risk_per_trade_pct,
@@ -453,8 +508,8 @@ impl RiskGuard {
             compliance_risk_multiplier: ctx.compliance.risk_multiplier,
             instrument_risk_factor: ctx.instrument.default_risk_factor,
             max_contracts_cap: effective_max_contracts_cap,
-            remaining_dll_room_usd: Some(ctx.compliance.daily_loss_room_usd.max(Decimal::ZERO)),
-            remaining_mll_room_usd: Some(ctx.compliance.overall_dd_room_usd.max(Decimal::ZERO)),
+            remaining_dll_room_usd: Some(remaining_dll_room_usd),
+            remaining_mll_room_usd: Some(remaining_mll_room_usd),
             direction: ctx.direction,
             entry_price: ctx.entry_price,
             stop_loss: ctx.stop_loss,

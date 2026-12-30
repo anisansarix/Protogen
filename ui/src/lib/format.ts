@@ -82,18 +82,31 @@ export function formatUsd(raw: string, showSign = false): string {
   return `$${withCommas}.${fracPart}`;
 }
 
-/** Converts a fraction string like `"0.0025"` into `"0.25%"`. */
+/**
+ * Converts a fraction string like `"0.0025"` into `"0.25%"` using exact string shifting
+ * (avoids IEEE-754 multiplication drift such as `0.29 * 100 === 28.999999999999996`).
+ */
 export function formatPctFromFraction(raw: string, decimals = 2, showSign = false): string {
-  const num = Number(raw);
-  if (!Number.isFinite(num)) {
+  const trimmed = raw.trim();
+  if (!/^-?\d+(\.\d+)?$/.test(trimmed)) {
     return raw;
   }
-  const pct = num * 100;
-  const formatted = pct.toFixed(decimals);
-  if (showSign && pct > 0) {
-    return `+${formatted}%`;
+  const negative = trimmed.startsWith('-');
+  const unsigned = negative ? trimmed.slice(1) : trimmed;
+  const [intRaw = '0', fracRaw = ''] = unsigned.split('.');
+  const padded = fracRaw.padEnd(2, '0');
+  const shiftedInt = (intRaw + padded.slice(0, 2)).replace(/^0+(?=\d)/, '') || '0';
+  const shiftedFrac = padded.slice(2);
+  const shifted = shiftedFrac.length > 0 ? `${shiftedInt}.${shiftedFrac}` : shiftedInt;
+  const fixed = formatDecimalExact(negative ? `-${shifted}` : shifted, decimals);
+  const isZero = /^-?0(\.0+)?$/.test(fixed);
+  if (isZero) {
+    return decimals > 0 ? `0.${'0'.repeat(decimals)}%` : '0%';
   }
-  return `${formatted}%`;
+  if (showSign && !fixed.startsWith('-')) {
+    return `+${fixed}%`;
+  }
+  return `${fixed}%`;
 }
 
 export function formatCountdownSeconds(totalSeconds: number | null | undefined): string {
@@ -131,17 +144,25 @@ export function resolveBrokerBadge(
   brokerKind: BrokerKind | undefined,
   bridgeConnected: boolean,
   isPreview: boolean,
+  executionMode?: AccountSummary['executionMode'],
 ): { label: string; tone: 'safe' | 'caution' | 'locked' | 'halt' } {
   if (!isPreview && !bridgeConnected) {
     return { label: 'DISCONNECTED', tone: 'halt' };
   }
+  const isLive = executionMode === 'live';
   if (brokerKind === 'nt8') {
-    return { label: 'NT8 SIM', tone: isPreview ? 'caution' : 'safe' };
+    return {
+      label: isLive ? 'NT8 LIVE' : 'NT8 SIM',
+      tone: isLive ? 'halt' : isPreview ? 'caution' : 'safe',
+    };
   }
   if (brokerKind === 'sim') {
     return { label: 'SIM REPLAY', tone: 'locked' };
   }
-  return { label: 'MT5 DEMO', tone: isPreview ? 'caution' : 'safe' };
+  return {
+    label: isLive ? 'MT5 LIVE' : 'MT5 DEMO',
+    tone: isLive ? 'halt' : isPreview ? 'caution' : 'safe',
+  };
 }
 
 export function correlationGroupLabel(group: CorrelationGroup): string {

@@ -114,13 +114,33 @@ impl SqliteStateStore {
             .map_err(|err| err.to_string())?;
 
         if v3_applied.is_none() {
-            conn.execute_batch(MIGRATION_V3_SQL)
+            let now_ts = Utc::now().to_rfc3339();
+            let atomic_sql = MIGRATION_V3_SQL.replace(
+                "COMMIT;",
+                &format!(
+                    "INSERT INTO schema_migrations (version, applied_at_utc) VALUES ({MIGRATION_V3_VERSION}, '{now_ts}');\nCOMMIT;"
+                ),
+            );
+            conn.execute_batch(&atomic_sql)
                 .map_err(|err| err.to_string())?;
-            conn.execute(
-                "INSERT INTO schema_migrations (version, applied_at_utc) VALUES (?1, ?2)",
-                params![MIGRATION_V3_VERSION, Utc::now().to_rfc3339()],
-            )
-            .map_err(|err| err.to_string())?;
+        }
+
+        // Verify referential integrity after migrations.
+        {
+            let mut stmt = conn
+                .prepare("PRAGMA foreign_key_check")
+                .map_err(|err| err.to_string())?;
+            let fk_violation: Option<String> = stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .map_err(|err| err.to_string())?
+                .next()
+                .transpose()
+                .map_err(|err| err.to_string())?;
+            if let Some(table) = fk_violation {
+                return Err(format!(
+                    "SQLite foreign_key_check failed on table '{table}'"
+                ));
+            }
         }
 
         // Idempotent column addition so NT8/SIM bridge snapshots persist broker_kind
@@ -148,6 +168,12 @@ impl SqliteStateStore {
             )
             .map_err(|err| err.to_string())?;
         }
+
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_trades_opened_utc ON trades(opened_at_utc);
+             CREATE INDEX IF NOT EXISTS idx_tickets_created_utc ON signal_tickets(created_at_utc);",
+        )
+        .map_err(|err| err.to_string())?;
 
         conn.pragma_update(None, "foreign_keys", true)
             .map_err(|err| err.to_string())?;
@@ -328,6 +354,80 @@ impl SqliteStateStore {
             )
             .map_err(|err| err.to_string())?;
         Ok(())
+    }
+
+    /// Returns `true` if an account with `id` already exists.
+    pub fn account_exists(&self, id: &str) -> Result<bool, String> {
+        let found: Option<i64> = self
+            .conn
+            .query_row("SELECT 1 FROM accounts WHERE id = ?1", params![id], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(|err| err.to_string())?;
+        Ok(found.is_some())
+    }
+
+    /// Logs a system-wide audit event with SQL `NULL` `account_id` (satisfies FK constraint).
+    pub fn log_system_audit_now(&mut self, event_type: &str, detail: &str) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT INTO audit_log (account_id, event_type, detail, created_at_utc)
+                 VALUES (NULL, ?1, ?2, ?3)",
+                params![event_type, detail, Utc::now().to_rfc3339()],
+            )
+            .map_err(|err| err.to_string())?;
+        Ok(())
+    }
+
+    /// Loads open positions from `shared_open_positions` normalized into `OpenPosition`
+    /// with exact persisted `risk_pct`, `correlation_group`, and inferred currencies.
+    pub fn load_open_positions_for_exposure(
+        &self,
+        account_id: &str,
+    ) -> Result<Vec<pg_core::OpenPosition>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT symbol, correlation_group, direction, risk_pct,
+                        micro_equivalent_count
+                 FROM shared_open_positions
+                 WHERE account_id = ?1
+                 ORDER BY position_id",
+            )
+            .map_err(|err| err.to_string())?;
+        let mut rows = stmt
+            .query(params![account_id])
+            .map_err(|err| err.to_string())?;
+        let mut out = Vec::new();
+        while let Some(r) = rows.next().map_err(|err| err.to_string())? {
+            let symbol: String = r.get(0).map_err(|err| err.to_string())?;
+            let group_opt: Option<String> = r.get(1).map_err(|err| err.to_string())?;
+            let dir_s: String = r.get(2).map_err(|err| err.to_string())?;
+            let risk_s: String = r.get(3).map_err(|err| err.to_string())?;
+            let micro_i64: i64 = r.get(4).map_err(|err| err.to_string())?;
+
+            let direction = if dir_s.eq_ignore_ascii_case("short") {
+                Direction::Short
+            } else {
+                Direction::Long
+            };
+            let risk_pct = Decimal::from_str(&risk_s).map_err(|err| err.to_string())?;
+            let correlation_group = group_opt
+                .as_deref()
+                .and_then(|g| parse_correlation_group(g).ok());
+            let (base_currency, quote_currency) = infer_currencies_for_symbol(&symbol);
+            out.push(pg_core::OpenPosition {
+                symbol,
+                base_currency,
+                quote_currency,
+                direction,
+                risk_pct,
+                correlation_group,
+                micro_equivalent_count: u32::try_from(micro_i64.max(0)).unwrap_or(0),
+            });
+        }
+        Ok(out)
     }
 
     /// Lists all configured accounts sorted by ID.
@@ -727,6 +827,24 @@ impl StateStore for SqliteStateStore {
         }
         Ok(out)
     }
+}
+
+fn infer_currencies_for_symbol(symbol: &str) -> (pg_core::Currency, pg_core::Currency) {
+    let s = symbol.trim().to_ascii_uppercase();
+    if s.len() >= 6 {
+        let b = serde_json::from_str::<pg_core::Currency>(&format!("\"{}\"", &s[0..3]));
+        let q = serde_json::from_str::<pg_core::Currency>(&format!("\"{}\"", &s[3..6]));
+        if let (Ok(base), Ok(quote)) = (b, q) {
+            return (base, quote);
+        }
+    }
+    if s.starts_with("MGC") || s.starts_with("GC") {
+        return (pg_core::Currency::XAU, pg_core::Currency::USD);
+    }
+    if s.starts_with("MSI") || s.starts_with("SIL") || s.starts_with("SI") {
+        return (pg_core::Currency::XAG, pg_core::Currency::USD);
+    }
+    (pg_core::Currency::USD, pg_core::Currency::USD)
 }
 
 #[cfg(test)]

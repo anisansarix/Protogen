@@ -142,35 +142,71 @@ pub fn evaluate_compliance(
     } else {
         Decimal::ONE
     };
-    let daily_loss_room_usd = round_money(checked_sub(
-        current_equity,
-        daily_floor_usd,
-        "daily_loss_room_usd",
-    )?);
+    let daily_loss_room_raw = checked_sub(current_equity, daily_floor_usd, "daily_loss_room_usd")?;
+    let daily_loss_room_usd = round_money(daily_loss_room_raw);
 
-    // Overall trailing/locked DD metrics.
-    // Once locked, room is measured strictly against the locked floor so profitable pullbacks
-    // above the floor do NOT falsely inflate DD used.
+    // Overall trailing/locked DD metrics (compare on exact unrounded values; round for display).
     let max_overall_loss_usd = profile.effective_max_overall_loss_usd();
-    let trailing_floor_usd = round_money(state.trailing_floor(profile)?);
-    let overall_dd_room_usd = round_money(checked_sub(
-        current_equity,
-        trailing_floor_usd,
-        "overall_dd_room_usd",
-    )?);
-    let overall_dd_used_usd = round_money(
-        checked_sub(
-            max_overall_loss_usd,
-            overall_dd_room_usd,
-            "overall_dd_used_usd",
-        )?
-        .max(Decimal::ZERO),
-    );
+    let trailing_floor_raw = state.trailing_floor(profile)?;
+    let trailing_floor_usd = round_money(trailing_floor_raw);
+    let overall_dd_room_raw =
+        checked_sub(current_equity, trailing_floor_raw, "overall_dd_room_usd")?;
+    let overall_dd_room_usd = round_money(overall_dd_room_raw);
+    let overall_dd_used_raw = checked_sub(
+        max_overall_loss_usd,
+        overall_dd_room_raw,
+        "overall_dd_used_usd",
+    )?
+    .max(Decimal::ZERO);
+    let overall_dd_used_usd = round_money(overall_dd_used_raw);
     let overall_dd_used_pct = checked_div(
-        overall_dd_used_usd,
+        overall_dd_used_raw,
         profile.initial_balance,
         "overall_dd_used_pct",
     )?;
+    // When a USD override or LucidScale DLL is active, scale threshold fractions proportionally
+    // to active_daily_loss_limit_usd instead of stale sod_equity percentages.
+    let uses_scaled_dll =
+        profile.daily_loss_limit_usd.is_some() || profile.lucid_scale_dll.is_some();
+    let dll_ratio = if uses_scaled_dll && active_daily_loss_limit_usd > Decimal::ZERO {
+        checked_div(
+            daily_loss_used_usd,
+            active_daily_loss_limit_usd,
+            "daily_loss_dll_ratio",
+        )?
+    } else {
+        Decimal::ZERO
+    };
+    let half_risk_hit = if uses_scaled_dll {
+        let frac = checked_div(
+            profile.daily_loss_half_risk_pct,
+            profile.daily_loss_limit_pct,
+            "dll_half_frac",
+        )?;
+        dll_ratio > frac
+    } else {
+        daily_loss_used_pct > profile.daily_loss_half_risk_pct
+    };
+    let entry_halt_hit = if uses_scaled_dll {
+        let frac = checked_div(
+            profile.daily_loss_entry_halt_pct,
+            profile.daily_loss_limit_pct,
+            "dll_halt_frac",
+        )?;
+        dll_ratio >= frac
+    } else {
+        daily_loss_used_pct >= profile.daily_loss_entry_halt_pct
+    };
+    let flatten_hit = if uses_scaled_dll {
+        let frac = checked_div(
+            profile.daily_loss_flatten_pct,
+            profile.daily_loss_limit_pct,
+            "dll_flatten_frac",
+        )?;
+        dll_ratio >= frac
+    } else {
+        daily_loss_used_pct >= profile.daily_loss_flatten_pct
+    };
 
     // Consistency, Daily Profit Lock & payout eligibility.
     let consistency = evaluate_consistency(profile, state, current_equity)?;
@@ -217,9 +253,9 @@ pub fn evaluate_compliance(
     let mut status = ComplianceStatus::Safe;
     let mut risk_multiplier = Decimal::ONE;
 
-    let overall_breached = current_equity <= trailing_floor_usd;
+    let overall_breached = current_equity <= trailing_floor_raw;
     let daily_hard_breached = profile.daily_loss_kind == DailyLossKind::HardBreach
-        && daily_loss_used_pct >= profile.daily_loss_limit_pct;
+        && daily_loss_used_usd >= active_daily_loss_limit_usd;
     let soft_dll_hit = profile.daily_loss_kind == DailyLossKind::SoftPause
         && daily_loss_used_usd >= active_daily_loss_limit_usd;
 
@@ -233,15 +269,12 @@ pub fn evaluate_compliance(
         if overall_breached {
             block_reasons.push("overall trailing drawdown breached".to_owned());
         }
-    } else if soft_dll_hit
-        || daily_loss_used_pct >= profile.daily_loss_flatten_pct
-        || in_force_flat_window
-    {
+    } else if soft_dll_hit || flatten_hit || in_force_flat_window {
         if soft_dll_hit {
             state.soft_dll_tripped = true;
             block_reasons.push("soft daily loss limit tripped (flatten & pause)".to_owned());
         }
-        if daily_loss_used_pct >= profile.daily_loss_flatten_pct {
+        if flatten_hit {
             block_reasons.push("daily loss emergency flatten threshold reached".to_owned());
         }
         if in_force_flat_window {
@@ -273,7 +306,7 @@ pub fn evaluate_compliance(
             risk_multiplier = Decimal::ZERO;
             block_reasons.push("session flat/closed entry-halt window active".to_owned());
         }
-        if daily_loss_used_pct >= profile.daily_loss_entry_halt_pct {
+        if entry_halt_hit {
             status = ComplianceStatus::EntryHalted;
             risk_multiplier = Decimal::ZERO;
             block_reasons.push("daily loss entry halt reached".to_owned());
@@ -312,8 +345,7 @@ pub fn evaluate_compliance(
 
         // Dynamic half-risk scaling when caution thresholds are exceeded and no hard block exists.
         if risk_multiplier > Decimal::ZERO
-            && (daily_loss_used_pct > profile.daily_loss_half_risk_pct
-                || overall_dd_used_pct > profile.overall_dd_half_risk_pct)
+            && (half_risk_hit || overall_dd_used_pct > profile.overall_dd_half_risk_pct)
         {
             status = ComplianceStatus::CautionHalfRisk;
             risk_multiplier = dec!(0.5);

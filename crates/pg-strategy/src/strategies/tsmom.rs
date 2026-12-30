@@ -36,6 +36,7 @@ pub struct TsmomStrategy {
     /// Cooldown bars between signals.
     pub cooldown_bars: usize,
     bars_since_exit: usize,
+    initial_risk_dist: Option<Decimal>,
 }
 
 impl Default for TsmomStrategy {
@@ -49,6 +50,7 @@ impl Default for TsmomStrategy {
             min_er: dec!(0.18),
             cooldown_bars: 6,
             bars_since_exit: 100,
+            initial_risk_dist: None,
         }
     }
 }
@@ -58,7 +60,18 @@ impl Strategy for TsmomStrategy {
         "tsmom_h4"
     }
 
-    fn sync_from_position(&mut self, _pos: Option<&PositionSyncState>) {}
+    fn sync_from_position(&mut self, pos: Option<&PositionSyncState>) {
+        match pos {
+            Some(p) => {
+                if self.initial_risk_dist.is_none() {
+                    self.initial_risk_dist = Some((p.entry_price - p.stop_loss).abs());
+                }
+            }
+            None => {
+                self.initial_risk_dist = None;
+            }
+        }
+    }
 
     fn on_closed_bar(&mut self, ctx: &StrategyContext<'_>) -> StrategyDecision {
         self.bars_since_exit = self.bars_since_exit.saturating_add(1);
@@ -92,7 +105,10 @@ impl Strategy for TsmomStrategy {
                 });
             }
 
-            let init_risk = (pos.entry_price - pos.stop_loss).abs();
+            // Use immutable initial risk captured at entry (never mutated trailed stop_loss).
+            let init_risk = self
+                .initial_risk_dist
+                .unwrap_or_else(|| (pos.entry_price - pos.stop_loss).abs());
             let trail_dist = bar_atr * self.trail_atr_mult;
             match pos.direction {
                 Direction::Long => {
@@ -138,6 +154,7 @@ impl Strategy for TsmomStrategy {
         if curr.close > past_close && curr.close > ema_val {
             self.bars_since_exit = 0;
             let sl = (curr.close - sl_dist).round_dp(digits);
+            self.initial_risk_dist = Some((curr.close - sl).abs());
             return StrategyDecision::Enter(StrategyEntryIntent {
                 strategy_id: self.id().to_owned(),
                 symbol: ctx.instrument.symbol.clone(),
@@ -151,6 +168,7 @@ impl Strategy for TsmomStrategy {
         if curr.close < past_close && curr.close < ema_val {
             self.bars_since_exit = 0;
             let sl = (curr.close + sl_dist).round_dp(digits);
+            self.initial_risk_dist = Some((sl - curr.close).abs());
             return StrategyDecision::Enter(StrategyEntryIntent {
                 strategy_id: self.id().to_owned(),
                 symbol: ctx.instrument.symbol.clone(),

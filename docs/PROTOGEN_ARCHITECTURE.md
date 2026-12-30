@@ -47,12 +47,15 @@ protogen/
 │   ├── pg-data/                     # Parquet/DuckDB bar store, data quality validator, spread tracker
 │   ├── pg-strategy/                 # Unified Strategy trait + multi-pair Forex/Metals strategies
 │   ├── pg-backtest/                 # Event-driven multi-asset simulator (exact spread/slip/comm/3x swap)
-│   ├── pg-mt5-bridge/               # Local IPC protocol server talking to protogen-bridge.mq5
-│   ├── pg-engine/                   # Live orchestrator (multi-account, magic isolation, crash recovery)
-│   ├── pg-server/                   # Axum HTTP + WebSocket API + SQLite state persistence
-│   └── pg-mcp/                      # Local MCP server + ops snapshot exporter for Antigravity
+│   ├── pg-mt5-bridge/               # Local loopback TCP protocol talking to ProtoGenBridge.mq5
+│   ├── pg-nt8-bridge/               # Local loopback TCP protocol talking to ProtoGenNt8Bridge.cs
+│   ├── pg-engine/                   # Live orchestrator (multi-account, magic/tag isolation, crash recovery)
+│   ├── pg-server/                   # Axum HTTP + WebSocket API + SQLite WAL state persistence
+│   └── pg-mcp/                      # Read-only stdio MCP server (pg_* tools) + ops snapshot exporter
 ├── mql5/
 │   └── ProtoGenBridge.mq5           # Thin, audited MT5 EA (ticks, specs, order send/modify/close, history)
+├── ninjatrader/
+│   └── ProtoGenNt8Bridge.cs         # Zero-DLL NinjaTrader 8 AddOn (SIM interlock, OCO brackets, 16:45 ET flat)
 ├── ui/                              # React + TypeScript + Vite + Tailwind Operating Center (Tauri v2 optional)
 ├── config/
 │   ├── instruments/                 # Forex majors/minors + XAUUSD/XAGUSD templates

@@ -138,6 +138,26 @@ fn assert_valid_entry(
     }
 }
 
+fn build_ny_orb_htf_trend(end_close_utc: DateTime<Utc>, bullish: bool) -> Vec<UtcBar> {
+    let mut out = Vec::new();
+    let mut p = if bullish {
+        dec!(5400.00)
+    } else {
+        dec!(5600.00)
+    };
+    let step = if bullish { dec!(1.00) } else { dec!(-1.00) };
+    for i in (1..=60).rev() {
+        let open_utc = end_close_utc - Duration::hours(i);
+        let o = p;
+        let c = p + step;
+        let h = o.max(c) + dec!(0.50);
+        let l = o.min(c) - dec!(0.50);
+        out.push(bar("MES", Timeframe::H1, open_utc, o, h, l, c, 1000));
+        p = c;
+    }
+    out
+}
+
 /// Builds a monotonic uptrend warmup ending right before `end_open_utc` on M5 bars.
 fn build_ny_orb_long_fixture(date: (i32, u32, u32)) -> Vec<UtcBar> {
     let (y, m, d) = date;
@@ -207,13 +227,25 @@ fn ny_orb_trend_enters_long_in_summer_and_winter_dst_and_respects_windows() {
         });
         assert_eq!(d_unclosed, StrategyDecision::Hold);
 
-        // Once closed at 10:05 ET (14:05 UTC summer / 15:05 UTC winter), fires valid Long entry.
+        // Once closed at 10:05 ET (14:05 UTC summer / 15:05 UTC winter):
+        // Missing HTF MUST fail closed (Hold) rather than falling back to LTF.
         let closed_now = curr.close_time_utc();
+        assert_eq!(
+            strat.on_closed_bar(&FuturesStrategyContext {
+                now_utc: closed_now,
+                instrument: &inst,
+                ltf_bars: &bars,
+                htf_bars: &[],
+                open_position: None,
+            }),
+            StrategyDecision::Hold
+        );
+        let htf = build_ny_orb_htf_trend(closed_now, true);
         let d = strat.on_closed_bar(&FuturesStrategyContext {
             now_utc: closed_now,
             instrument: &inst,
             ltf_bars: &bars,
-            htf_bars: &[],
+            htf_bars: &htf,
             open_position: None,
         });
         assert_valid_entry(&d, Direction::Long, inst.tick_size);
@@ -285,11 +317,12 @@ fn ny_orb_trend_blocks_after_1330_et_and_caps_daily_trades() {
     let mut strat_cap = NyOrbTrendStrategy::default();
     strat_cap.max_trades_per_day = 1;
     let bars_ok = build_ny_orb_long_fixture((2026, 6, 15));
+    let htf_ok = build_ny_orb_htf_trend(bars_ok.last().unwrap().close_time_utc(), true);
     let first = strat_cap.on_closed_bar(&FuturesStrategyContext {
         now_utc: bars_ok.last().unwrap().close_time_utc(),
         instrument: &inst,
         ltf_bars: &bars_ok,
-        htf_bars: &[],
+        htf_bars: &htf_ok,
         open_position: None,
     });
     assert_valid_entry(&first, Direction::Long, inst.tick_size);
@@ -298,7 +331,7 @@ fn ny_orb_trend_blocks_after_1330_et_and_caps_daily_trades() {
         now_utc: bars_ok.last().unwrap().close_time_utc(),
         instrument: &inst,
         ltf_bars: &bars_ok,
-        htf_bars: &[],
+        htf_bars: &htf_ok,
         open_position: None,
     });
     assert_eq!(second, StrategyDecision::Hold);
@@ -348,11 +381,12 @@ fn ny_orb_trend_enters_short_and_sync_hydrates_cap() {
     ));
 
     let mut strat = NyOrbTrendStrategy::default();
+    let htf_short = build_ny_orb_htf_trend(bars.last().unwrap().close_time_utc(), false);
     let dec_short = strat.on_closed_bar(&FuturesStrategyContext {
         now_utc: bars.last().unwrap().close_time_utc(),
         instrument: &inst,
         ltf_bars: &bars,
-        htf_bars: &[],
+        htf_bars: &htf_short,
         open_position: None,
     });
     assert_valid_entry(&dec_short, Direction::Short, inst.tick_size);
@@ -373,7 +407,7 @@ fn ny_orb_trend_enters_short_and_sync_hydrates_cap() {
             now_utc: bars.last().unwrap().close_time_utc(),
             instrument: &inst,
             ltf_bars: &bars,
-            htf_bars: &[],
+            htf_bars: &htf_short,
             open_position: None,
         }),
         StrategyDecision::Hold
@@ -969,21 +1003,23 @@ fn ny_orb_trend_resets_cap_on_next_cme_trading_day() {
     strat.max_trades_per_day = 1;
 
     let day1 = build_ny_orb_long_fixture((2026, 6, 15));
+    let htf1 = build_ny_orb_htf_trend(day1.last().unwrap().close_time_utc(), true);
     let d1 = strat.on_closed_bar(&FuturesStrategyContext {
         now_utc: day1.last().unwrap().close_time_utc(),
         instrument: &inst,
         ltf_bars: &day1,
-        htf_bars: &[],
+        htf_bars: &htf1,
         open_position: None,
     });
     assert_valid_entry(&d1, Direction::Long, inst.tick_size);
 
     let day2 = build_ny_orb_long_fixture((2026, 6, 16));
+    let htf2 = build_ny_orb_htf_trend(day2.last().unwrap().close_time_utc(), true);
     let d2 = strat.on_closed_bar(&FuturesStrategyContext {
         now_utc: day2.last().unwrap().close_time_utc(),
         instrument: &inst,
         ltf_bars: &day2,
-        htf_bars: &[],
+        htf_bars: &htf2,
         open_position: None,
     });
     assert_valid_entry(&d2, Direction::Long, inst.tick_size);

@@ -34,8 +34,8 @@ warnings.filterwarnings("ignore", category=UserWarning)
 
 ARTIFACTS_DIR = Path(__file__).resolve().parents[1] / "artifacts"
 HORIZON_BARS = 120  # 5 trading days matching 72h-336h cross-pair features!
-PURGE_BARS = 144    # strictly > HORIZON_BARS
-EMBARGO_BARS = 48
+PURGE_BARS = 240    # Wall-clock hours (10 days): covers 120 trading H1 bars + 2 weekends/holidays
+EMBARGO_BARS = 72
 SL_ATR_MULT = 2.5
 TP_R_MULT = 2.4
 RISK_USD = 62.50

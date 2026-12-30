@@ -463,6 +463,13 @@ impl AccountComplianceState {
         let _ = checked_add(Decimal::ZERO, pnl, "set_day_pnl")?;
         let entry = self.daily_pnl_by_date.entry(date).or_insert(Decimal::ZERO);
         *entry = pnl;
+        let prev_cycle = self
+            .cycle_daily_pnl
+            .get(&date)
+            .copied()
+            .unwrap_or(Decimal::ZERO);
+        let delta = checked_sub(pnl, prev_cycle, "set_day_pnl_delta")?;
+        self.cycle_profit_usd = checked_add(self.cycle_profit_usd, delta, "set_day_pnl_cycle")?;
         let cycle_entry = self.cycle_daily_pnl.entry(date).or_insert(Decimal::ZERO);
         *cycle_entry = pnl;
         Ok(())

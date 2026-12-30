@@ -98,6 +98,9 @@ impl BarStore for InMemoryBarStore {
         start_utc: DateTime<Utc>,
         end_utc: DateTime<Utc>,
     ) -> Vec<UtcBar> {
+        if start_utc > end_utc {
+            return Vec::new();
+        }
         let key = (symbol.to_ascii_uppercase(), timeframe);
         let Some(bucket) = self.series.get(&key) else {
             return Vec::new();

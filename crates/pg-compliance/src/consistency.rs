@@ -102,12 +102,21 @@ pub fn evaluate_consistency(
     for &pnl in state.cycle_daily_pnl.values() {
         cycle_daily_sum = checked_add(cycle_daily_sum, pnl, "cycle_daily_sum")?;
     }
-    let effective_cycle_profit_usd = round_money(if !state.cycle_profit_usd.is_zero() {
-        state.cycle_profit_usd
-    } else {
-        cycle_daily_sum
-    });
-    let cycle_days_elapsed = u32::try_from(state.cycle_daily_pnl.len()).unwrap_or(u32::MAX);
+    let effective_cycle_profit_usd = round_money(
+        if profile.payout_rule.is_some() || !state.cycle_profit_usd.is_zero() {
+            state.cycle_profit_usd
+        } else {
+            cycle_daily_sum
+        },
+    );
+    let cycle_days_elapsed = u32::try_from(
+        state
+            .cycle_daily_pnl
+            .values()
+            .filter(|&&pnl| !pnl.is_zero())
+            .count(),
+    )
+    .unwrap_or(u32::MAX);
 
     let uses_cycle_basis = profile
         .payout_rule
@@ -219,11 +228,15 @@ pub fn evaluate_consistency(
     let qualifying_days = if required_qualifying_days == 0 && min_day_profit_usd.is_zero() {
         0
     } else {
+        let day_ledger = if profile.payout_rule.is_some() {
+            &state.cycle_daily_pnl
+        } else {
+            &state.daily_pnl_by_date
+        };
         u32::try_from(
-            state
-                .daily_pnl_by_date
+            day_ledger
                 .values()
-                .filter(|&&pnl| pnl >= min_day_profit_usd)
+                .filter(|&&pnl| pnl > Decimal::ZERO && pnl >= min_day_profit_usd)
                 .count(),
         )
         .unwrap_or(u32::MAX)

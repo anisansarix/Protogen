@@ -102,6 +102,9 @@ pub fn simulate_prop_survival(
         payout_target_usd
     };
 
+    let daily_loss_limit_usd = profile.effective_daily_loss_limit_usd(initial);
+    let block_len = if trade_r_multiples.len() >= 10 { 5 } else { 1 };
+
     let mut passed = 0usize;
     let mut breached = 0usize;
     let mut timed_out = 0usize;
@@ -119,9 +122,16 @@ pub fn simulate_prop_survival(
         let mut day_pnl = Decimal::ZERO;
         let mut trades_today = 0usize;
         let mut outcome: Option<bool> = None;
+        let mut block_start = 0usize;
+        let mut block_pos = block_len;
 
         for step in 1..=cfg.max_trades_per_sim {
-            let r = trade_r_multiples[rng.next_index(trade_r_multiples.len())];
+            if block_pos >= block_len {
+                block_start = rng.next_index(trade_r_multiples.len());
+                block_pos = 0;
+            }
+            let r = trade_r_multiples[(block_start + block_pos) % trade_r_multiples.len()];
+            block_pos += 1;
             let risk_usd = equity * cfg.risk_per_trade_pct;
             let mut pnl = r * risk_usd;
 
@@ -162,7 +172,7 @@ pub fn simulate_prop_survival(
                 sim_max_dd = dd_pct;
             }
 
-            if equity <= floor {
+            if equity <= floor || day_pnl <= -daily_loss_limit_usd {
                 outcome = Some(false);
                 break;
             }
@@ -262,6 +272,7 @@ pub fn simulate_lucid_survival(
         .and_then(|pr| pr.cycle_days)
         .is_some();
 
+    let block_len = if trade_r_multiples.len() >= 10 { 5 } else { 1 };
     let mut passed = 0usize;
     let mut breached = 0usize;
     let mut timed_out = 0usize;
@@ -286,6 +297,8 @@ pub fn simulate_lucid_survival(
         let mut day_pnl = Decimal::ZERO;
         let mut trades_today = 0usize;
         let mut outcome: Option<bool> = None;
+        let mut block_start = 0usize;
+        let mut block_pos = block_len;
 
         for step in 1..=cfg.max_trades_per_sim {
             let active_dll_usd = if let Some(scale) = &profile.lucid_scale_dll {
@@ -297,7 +310,12 @@ pub fn simulate_lucid_survival(
             let floor = mll_locked_at.unwrap_or(eod_balance_hwm - max_mll_usd);
 
             if !soft_dll_tripped {
-                let r = trade_r_multiples[rng.next_index(trade_r_multiples.len())];
+                if block_pos >= block_len {
+                    block_start = rng.next_index(trade_r_multiples.len());
+                    block_pos = 0;
+                }
+                let r = trade_r_multiples[(block_start + block_pos) % trade_r_multiples.len()];
+                block_pos += 1;
                 let risk_usd = equity * cfg.risk_per_trade_pct;
                 let mut pnl = r * risk_usd;
 

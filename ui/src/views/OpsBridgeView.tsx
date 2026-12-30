@@ -142,7 +142,7 @@ export function OpsBridgeView({
       {/* Bridge Lanes Summary */}
       <section className="rounded-lg border border-[var(--border-hair)] bg-[var(--bg-surface)] p-4">
         <h2 className="text-sm font-semibold text-[var(--ink-primary)]">
-          Supported Execution Adapters (`ExecutionPort`)
+          Supported Execution Adapters (<code className="text-xs">ExecutionPort</code>)
         </h2>
         <div className="mt-3 grid gap-2.5 text-xs md:grid-cols-3">
           <div className="flex items-center justify-between rounded-md border border-[var(--border-hair)] bg-[#fafbfc] p-3">
@@ -170,7 +170,7 @@ export function OpsBridgeView({
             </div>
             <BrokerBadge
               brokerKind="mt5"
-              bridgeConnected={bridgeConnected && account.brokerKind !== 'nt8'}
+              bridgeConnected={bridgeConnected && account.brokerKind === 'mt5'}
               isPreview={isPreview}
             />
           </div>

@@ -145,14 +145,11 @@ impl FuturesStrategy for NyOrbTrendStrategy {
         }
 
         let closed_htf = closed_bars_prefix(ctx.htf_bars, ctx.now_utc);
-        let trend_src = if closed_htf.len() >= self.slow_ema {
-            closed_htf
-        } else {
-            closed_ltf
-        };
-        if trend_src.len() < self.slow_ema {
+        // Fail closed when HTF history is insufficient (never silently fall back to LTF).
+        if closed_htf.len() < self.slow_ema {
             return StrategyDecision::Hold;
         }
+        let trend_src = closed_htf;
         let fast_win = trend_src.len().saturating_sub(self.fast_ema * 4);
         let slow_win = trend_src.len().saturating_sub(self.slow_ema * 4);
         let Some(fast) = ema(&trend_src[fast_win..], self.fast_ema) else {

@@ -83,10 +83,8 @@ impl AppState {
 
     /// Loads a [`PropFirmProfile`] TOML by profile ID from `config/prop_firms/<id>.toml`.
     pub fn load_firm_profile(&self, profile_id: &str) -> Result<PropFirmProfile, String> {
-        let path = self
-            .config_dir
-            .join("prop_firms")
-            .join(format!("{profile_id}.toml"));
+        let base = self.config_dir.join("prop_firms");
+        let path = resolve_safe_child(&base, profile_id, "toml")?;
         PropFirmProfile::from_toml_file(&path).map_err(|err| err.to_string())
     }
 
@@ -153,6 +151,40 @@ impl AppState {
     pub fn ui_dist_dir() -> PathBuf {
         Path::new("ui/dist").to_path_buf()
     }
+}
+
+/// Validates that an identifier (profile ID, symbol, filename stem) is strictly
+/// ASCII alphanumeric / `_` / `-` and bounded to 1..=64 bytes (zero path traversal).
+pub fn validate_safe_id(raw: &str, label: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 64
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err(format!("invalid {label}: '{trimmed}'"));
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// Resolves `<base>/<stem>.<ext>` safely, verifying containment via canonicalization.
+pub fn resolve_safe_child(base: &Path, stem: &str, ext: &str) -> Result<PathBuf, String> {
+    let clean = validate_safe_id(stem, "identifier")?;
+    let candidate = base.join(format!("{clean}.{ext}"));
+    if candidate.exists() && base.exists() {
+        let canon_base = base
+            .canonicalize()
+            .map_err(|e| format!("base dir canonicalize failed: {e}"))?;
+        let canon_child = candidate
+            .canonicalize()
+            .map_err(|e| format!("path canonicalize failed: {e}"))?;
+        if !canon_child.starts_with(&canon_base) {
+            return Err(format!("path escapes allowed directory: '{clean}'"));
+        }
+        return Ok(canon_child);
+    }
+    Ok(candidate)
 }
 
 /// Computes the exact minimum qualifying/winning day threshold in USD for a profile.

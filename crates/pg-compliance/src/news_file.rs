@@ -54,6 +54,9 @@ pub fn load_news_status(
     let Some(updated_at) = file.updated_at_utc else {
         return NewsCalendarStatus::Unavailable;
     };
+    if updated_at > now_utc + Duration::minutes(5) {
+        return NewsCalendarStatus::Unavailable;
+    }
     let max_age = Duration::hours(max_age_hours.max(0));
     if now_utc.signed_duration_since(updated_at) > max_age {
         return NewsCalendarStatus::Stale {

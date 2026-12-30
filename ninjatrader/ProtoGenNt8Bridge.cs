@@ -75,12 +75,16 @@ namespace NinjaTrader.NinjaScript.AddOns
         private readonly AutoResetEvent commandSignal = new AutoResetEvent(false);
 
         private readonly object stateLock = new object();
+        private readonly object bracketLock = new object();
         private Account boundAccount;
         private string boundAccountName = string.Empty;
         private bool requireSimInterlock = true;
         private readonly HashSet<string> seenIdempotencyKeys = new HashSet<string>(StringComparer.Ordinal);
-        private readonly Dictionary<string, PendingBracket> pendingBracketsByEntryOrderId = new Dictionary<string, PendingBracket>(StringComparer.Ordinal);
+        private readonly HashSet<string> seenExecutionIds = new HashSet<string>(StringComparer.Ordinal);
+        private readonly Queue<string> seenExecutionOrder = new Queue<string>();
+        private readonly Dictionary<Order, PendingBracket> pendingBracketsByOrder = new Dictionary<Order, PendingBracket>();
         private readonly Dictionary<string, PositionMeta> positionMetaBySymbol = new Dictionary<string, PositionMeta>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, PositionMeta> recentlyClosedMetaBySymbol = new Dictionary<string, PositionMeta>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Instrument> subscribedInstruments = new Dictionary<string, Instrument>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, BarsRequest> activeBarsRequests = new Dictionary<string, BarsRequest>(StringComparer.OrdinalIgnoreCase);
         private readonly List<Dictionary<string, object>> recentFills = new List<Dictionary<string, object>>();
@@ -323,7 +327,9 @@ namespace NinjaTrader.NinjaScript.AddOns
                     }
                     catch (Exception ex)
                     {
+                        // Close immediately on invalid/non-JSON frame to block HTTP-to-TCP request smuggling.
                         SendResponseForSession(sessionGen, string.Empty, false, null, "invalid frame: " + ex.Message);
+                        break;
                     }
                 }
             }
@@ -418,7 +424,11 @@ namespace NinjaTrader.NinjaScript.AddOns
         private void HandleHandshake(string requestId, Dictionary<string, object> cmd)
         {
             string expectedAccount = GetString(cmd, "expected_account", string.Empty);
-            bool reqSim = GetBool(cmd, "require_sim", true);
+            bool clientReqSim = GetBool(cmd, "require_sim", true);
+            string envSim = Environment.GetEnvironmentVariable("PROTOGEN_NT8_REQUIRE_SIM");
+            bool addonForceSim = !string.Equals(envSim, "0", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(envSim, "false", StringComparison.OrdinalIgnoreCase);
+            bool effectiveRequireSim = addonForceSim || clientReqSim;
 
             if (string.IsNullOrEmpty(expectedAccount.Trim()))
             {
@@ -434,7 +444,7 @@ namespace NinjaTrader.NinjaScript.AddOns
             }
 
             bool isSim = IsSimulationAccount(target);
-            if (reqSim && !isSim)
+            if (effectiveRequireSim && !isSim)
             {
                 SendResponse(requestId, false, null, "SIM interlock active: account '" + target.Name + "' is not a simulation account");
                 return;
@@ -445,7 +455,7 @@ namespace NinjaTrader.NinjaScript.AddOns
                 DetachAccountHandlers();
                 boundAccount = target;
                 boundAccountName = target.Name;
-                requireSimInterlock = reqSim;
+                requireSimInterlock = effectiveRequireSim;
                 boundAccount.ExecutionUpdate += OnAccountExecutionUpdate;
                 boundAccount.OrderUpdate += OnAccountOrderUpdate;
                 boundAccount.PositionUpdate += OnAccountPositionUpdate;
@@ -767,14 +777,25 @@ namespace NinjaTrader.NinjaScript.AddOns
 
             lock (stateLock)
             {
-                pendingBracketsByEntryOrderId[entryOrder.OrderId] = pending;
+                pendingBracketsByOrder[entryOrder] = pending;
             }
 
-            account.Submit(new[] { entryOrder });
+            try
+            {
+                account.Submit(new[] { entryOrder });
+            }
+            catch
+            {
+                lock (stateLock)
+                {
+                    pendingBracketsByOrder.Remove(entryOrder);
+                }
+                throw;
+            }
 
             Dictionary<string, object> result = new Dictionary<string, object>
             {
-                { "order_id", entryOrder.OrderId },
+                { "order_id", !string.IsNullOrEmpty(entryOrder.OrderId) ? entryOrder.OrderId : ocoGroup },
                 { "symbol", symbol },
                 { "quantity", quantity },
                 { "oco_group", ocoGroup }
@@ -786,8 +807,8 @@ namespace NinjaTrader.NinjaScript.AddOns
         {
             Account account = GetBoundAccountOrFail();
             string symbol = GetString(cmd, "symbol", string.Empty);
+            string signalTag = GetString(cmd, "signal_tag", string.Empty);
             string dirStr = GetString(cmd, "direction", string.Empty);
-            double currentSl = GetDouble(cmd, "current_stop_loss", 0);
             double newSl = GetDouble(cmd, "new_stop_loss", 0);
 
             ValidateExplicitContractSymbol(symbol);
@@ -802,20 +823,23 @@ namespace NinjaTrader.NinjaScript.AddOns
             {
                 throw new InvalidOperationException("invalid direction: " + dirStr);
             }
-            if (currentSl > 0)
-            {
-                if ((isLong && newSl < currentSl) || (isShort && newSl > currentSl))
-                {
-                    throw new InvalidOperationException("favorable-only SL ratchet rejected widening SL");
-                }
-            }
 
             Instrument instrument = GetAndSubscribeInstrument(symbol);
             double roundedSl = instrument.MasterInstrument.RoundToTickSize(newSl);
-            Order slOrder = FindWorkingStopLossOrder(account, instrument);
+            Order slOrder = FindWorkingStopLossOrder(account, instrument, signalTag);
             if (slOrder == null)
             {
                 throw new InvalidOperationException("no active StopMarket order found for " + symbol);
+            }
+
+            // Always enforce favorable-only ratchet against the LIVE broker StopPrice (never caller input).
+            double liveSl = slOrder.StopPrice;
+            if (liveSl > 0)
+            {
+                if ((isLong && roundedSl < liveSl) || (isShort && roundedSl > liveSl))
+                {
+                    throw new InvalidOperationException("favorable-only SL ratchet rejected widening live SL");
+                }
             }
 
             slOrder.StopPriceChanged = roundedSl;
@@ -854,9 +878,11 @@ namespace NinjaTrader.NinjaScript.AddOns
                 lock (stateLock)
                 {
                     PositionMeta meta;
-                    if (positionMetaBySymbol.TryGetValue(symbol, out meta) &&
-                        !string.IsNullOrEmpty(meta.SignalTag) &&
-                        !string.Equals(meta.SignalTag, signalTag, StringComparison.Ordinal))
+                    if (!positionMetaBySymbol.TryGetValue(symbol, out meta) || string.IsNullOrEmpty(meta.SignalTag))
+                    {
+                        throw new InvalidOperationException("refusing non-emergency close on unmanaged/manual position: " + symbol);
+                    }
+                    if (!string.Equals(meta.SignalTag, signalTag, StringComparison.Ordinal))
                     {
                         throw new InvalidOperationException("signal_tag mismatch for non-emergency close");
                     }
@@ -880,20 +906,20 @@ namespace NinjaTrader.NinjaScript.AddOns
             string reason = GetString(cmd, "reason", "flatten_all");
 
             List<Instrument> toFlatten = new List<Instrument>();
+            List<Order> toCancel = new List<Order>();
             lock (account.Orders)
             {
-                List<Order> toCancel = new List<Order>();
                 foreach (Order ord in account.Orders)
                 {
-                    if (ord != null && (ord.OrderState == OrderState.Working || ord.OrderState == OrderState.Accepted || ord.OrderState == OrderState.Submitted))
+                    if (ord != null && IsActiveWorkingOrder(ord.OrderState))
                     {
                         toCancel.Add(ord);
                     }
                 }
-                if (toCancel.Count > 0)
-                {
-                    account.Cancel(toCancel);
-                }
+            }
+            if (toCancel.Count > 0)
+            {
+                account.Cancel(toCancel);
             }
 
             lock (account.Positions)
@@ -936,33 +962,89 @@ namespace NinjaTrader.NinjaScript.AddOns
                 Order ord = exec.Order;
                 string symbol = ToCompactContractSymbol(exec.Instrument);
 
-                // Attach or resize mandatory OCO bracket when an entry order fills.
+                if (!string.IsNullOrEmpty(exec.ExecutionId))
+                {
+                    lock (stateLock)
+                    {
+                        if (!seenExecutionIds.Add(exec.ExecutionId))
+                        {
+                            return;
+                        }
+                        seenExecutionOrder.Enqueue(exec.ExecutionId);
+                        while (seenExecutionOrder.Count > 2000)
+                        {
+                            seenExecutionIds.Remove(seenExecutionOrder.Dequeue());
+                        }
+                    }
+                }
+
+                // Snapshot boundAccount and pending bracket under stateLock.
+                Account acct = null;
                 PendingBracket pending = null;
                 lock (stateLock)
                 {
-                    pendingBracketsByEntryOrderId.TryGetValue(ord.OrderId, out pending);
+                    acct = boundAccount;
+                    pendingBracketsByOrder.TryGetValue(ord, out pending);
                 }
 
-                if (pending != null && ord.Filled > pending.SubmittedBracketQty)
+                if (pending != null && acct != null && ord.Filled > pending.SubmittedBracketQty)
                 {
                     int targetQty = ord.Filled;
-                    SubmitOrResizeOcoBracket(boundAccount, exec.Instrument, pending, targetQty);
+                    lock (bracketLock)
+                    {
+                        if (targetQty > pending.SubmittedBracketQty)
+                        {
+                            try
+                            {
+                                SubmitOrResizeOcoBracket(acct, exec.Instrument, pending, targetQty);
+                            }
+                            catch (Exception slEx)
+                            {
+                                // CRITICAL FAIL-SAFE: Never leave a naked position on SL submission failure!
+                                Print("ProtoGenNt8Bridge CRITICAL SL attach failed — flattening " + symbol + ": " + slEx.Message);
+                                try { acct.Flatten(new[] { exec.Instrument }); } catch { }
+                                SendEvent(new Dictionary<string, object>
+                                {
+                                    { "type", "alert" },
+                                    { "severity", "critical" },
+                                    { "symbol", symbol },
+                                    { "message", "SL bracket attach failed; emergency flatten triggered: " + slEx.Message }
+                                });
+                                return;
+                            }
+                        }
+                    }
                     lock (stateLock)
                     {
-                        positionMetaBySymbol[symbol] = new PositionMeta
+                        PositionMeta existingMeta;
+                        if (positionMetaBySymbol.TryGetValue(symbol, out existingMeta))
                         {
-                            PositionId = "nt8-" + ord.OrderId,
-                            SignalTag = pending.SignalTag,
-                            OpenedAtUtc = DateTime.UtcNow,
-                            ActiveStopLoss = pending.StopLoss,
-                            ActiveTakeProfit = pending.TakeProfit,
-                            HasTakeProfit = pending.HasTakeProfit,
-                            EntryPrice = exec.Price,
-                            Direction = pending.Direction,
-                            OcoGroup = pending.OcoGroup,
-                            SlOrder = pending.SlOrder,
-                            TpOrder = pending.TpOrder
-                        };
+                            int prevQty = Math.Max(0, targetQty - exec.Quantity);
+                            double totalQty = prevQty + exec.Quantity;
+                            if (totalQty > 0)
+                            {
+                                existingMeta.EntryPrice = ((existingMeta.EntryPrice * prevQty) + (exec.Price * exec.Quantity)) / totalQty;
+                            }
+                            existingMeta.SlOrder = pending.SlOrder;
+                            existingMeta.TpOrder = pending.TpOrder;
+                        }
+                        else
+                        {
+                            positionMetaBySymbol[symbol] = new PositionMeta
+                            {
+                                PositionId = "nt8-" + (!string.IsNullOrEmpty(ord.OrderId) ? ord.OrderId : pending.OcoGroup),
+                                SignalTag = pending.SignalTag,
+                                OpenedAtUtc = DateTime.SpecifyKind(exec.Time, DateTimeKind.Local).ToUniversalTime(),
+                                ActiveStopLoss = pending.StopLoss,
+                                ActiveTakeProfit = pending.TakeProfit,
+                                HasTakeProfit = pending.HasTakeProfit,
+                                EntryPrice = exec.Price,
+                                Direction = pending.Direction,
+                                OcoGroup = pending.OcoGroup,
+                                SlOrder = pending.SlOrder,
+                                TpOrder = pending.TpOrder
+                            };
+                        }
                     }
                 }
 
@@ -978,7 +1060,11 @@ namespace NinjaTrader.NinjaScript.AddOns
                     lock (stateLock)
                     {
                         PositionMeta meta;
-                        if (positionMetaBySymbol.TryGetValue(symbol, out meta))
+                        if (!positionMetaBySymbol.TryGetValue(symbol, out meta))
+                        {
+                            recentlyClosedMetaBySymbol.TryGetValue(symbol, out meta);
+                        }
+                        if (meta != null)
                         {
                             openedAtUtc = meta.OpenedAtUtc;
                             signalTag = meta.SignalTag;
@@ -1058,12 +1144,12 @@ namespace NinjaTrader.NinjaScript.AddOns
                     pending.SignalTag + "_SL",
                     NinjaTrader.Core.Globals.MaxDate,
                     null);
-                pending.SlOrder = slOrder;
                 bracket.Add(slOrder);
 
+                Order tpOrder = null;
                 if (pending.HasTakeProfit && pending.TakeProfit > 0)
                 {
-                    Order tpOrder = account.CreateOrder(
+                    tpOrder = account.CreateOrder(
                         instrument,
                         exitAction,
                         OrderType.Limit,
@@ -1076,12 +1162,14 @@ namespace NinjaTrader.NinjaScript.AddOns
                         pending.SignalTag + "_TP",
                         NinjaTrader.Core.Globals.MaxDate,
                         null);
-                    pending.TpOrder = tpOrder;
                     bracket.Add(tpOrder);
                 }
 
-                pending.SubmittedBracketQty = qty;
+                // Submit FIRST; only commit order references and SubmittedBracketQty after Submit succeeds.
                 account.Submit(bracket);
+                pending.SlOrder = slOrder;
+                pending.TpOrder = tpOrder;
+                pending.SubmittedBracketQty = qty;
             }
             else
             {
@@ -1107,9 +1195,30 @@ namespace NinjaTrader.NinjaScript.AddOns
             {
                 lock (stateLock)
                 {
-                    if (pendingBracketsByEntryOrderId.ContainsKey(e.Order.OrderId) && e.Order.Filled == 0)
+                    if (pendingBracketsByOrder.ContainsKey(e.Order) && e.Order.Filled == 0)
                     {
-                        pendingBracketsByEntryOrderId.Remove(e.Order.OrderId);
+                        pendingBracketsByOrder.Remove(e.Order);
+                    }
+                }
+                // If a protective SL order rejects/cancels while position is open, flatten immediately!
+                if (e.Order.OrderType == OrderType.StopMarket && (e.Order.Name ?? string.Empty).EndsWith("_SL", StringComparison.Ordinal))
+                {
+                    Account acct = null;
+                    lock (stateLock) { acct = boundAccount; }
+                    if (acct != null && e.Order.Instrument != null)
+                    {
+                        Print("ProtoGenNt8Bridge CRITICAL: protective SL rejected/cancelled for " + e.Order.Instrument.FullName);
+                        if (e.OrderState == OrderState.Rejected)
+                        {
+                            try { acct.Flatten(new[] { e.Order.Instrument }); } catch { }
+                            SendEvent(new Dictionary<string, object>
+                            {
+                                { "type", "alert" },
+                                { "severity", "critical" },
+                                { "symbol", ToCompactContractSymbol(e.Order.Instrument) },
+                                { "message", "protective SL rejected; emergency flatten triggered" }
+                            });
+                        }
                     }
                 }
             }
@@ -1126,7 +1235,13 @@ namespace NinjaTrader.NinjaScript.AddOns
                 string compactSym = ToCompactContractSymbol(e.Position.Instrument);
                 lock (stateLock)
                 {
-                    positionMetaBySymbol.Remove(compactSym);
+                    PositionMeta meta;
+                    if (positionMetaBySymbol.TryGetValue(compactSym, out meta))
+                    {
+                        // Retain metadata briefly so out-of-order ExecutionUpdate still computes exact hold time & PnL.
+                        recentlyClosedMetaBySymbol[compactSym] = meta;
+                        positionMetaBySymbol.Remove(compactSym);
+                    }
                 }
             }
         }
@@ -1228,24 +1343,12 @@ namespace NinjaTrader.NinjaScript.AddOns
 
         private static bool IsSimulationAccount(Account account)
         {
-            if (account == null)
+            if (account == null || account.Connection == null || account.Connection.Options == null)
             {
                 return false;
             }
-            if (account.Name.StartsWith("Sim", StringComparison.OrdinalIgnoreCase) ||
-                account.Name.StartsWith("Playback", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-            if (account.Connection != null && account.Connection.Options != null)
-            {
-                Provider p = account.Connection.Options.Provider;
-                if (p == Provider.Simulator || p == Provider.Playback)
-                {
-                    return true;
-                }
-            }
-            return false;
+            Provider p = account.Connection.Options.Provider;
+            return p == Provider.Simulator || p == Provider.Playback;
         }
 
         private static void ValidateExplicitContractSymbol(string symbol)
@@ -1361,8 +1464,21 @@ namespace NinjaTrader.NinjaScript.AddOns
             }
         }
 
-        private static Order FindWorkingStopLossOrder(Account account, Instrument instrument)
+        private static bool IsActiveWorkingOrder(OrderState s)
         {
+            return s == OrderState.Working
+                || s == OrderState.Accepted
+                || s == OrderState.Submitted
+                || s == OrderState.TriggerPending
+                || s == OrderState.ChangePending
+                || s == OrderState.ChangeSubmitted
+                || s == OrderState.PartFilled;
+        }
+
+        private static Order FindWorkingStopLossOrder(Account account, Instrument instrument, string signalTag = null)
+        {
+            Order fallback = null;
+            string expectedName = !string.IsNullOrEmpty(signalTag) ? signalTag + "_SL" : null;
             lock (account.Orders)
             {
                 foreach (Order ord in account.Orders)
@@ -1370,18 +1486,25 @@ namespace NinjaTrader.NinjaScript.AddOns
                     if (ord != null &&
                         ord.Instrument == instrument &&
                         (ord.OrderType == OrderType.StopMarket || ord.OrderType == OrderType.StopLimit) &&
-                        (ord.OrderState == OrderState.Working || ord.OrderState == OrderState.Accepted || ord.OrderState == OrderState.Submitted))
+                        IsActiveWorkingOrder(ord.OrderState))
                     {
-                        return ord;
+                        if (expectedName != null && string.Equals(ord.Name, expectedName, StringComparison.Ordinal))
+                        {
+                            return ord;
+                        }
+                        if (fallback == null)
+                        {
+                            fallback = ord;
+                        }
                     }
                 }
             }
-            return null;
+            return fallback;
         }
 
         private static double FindWorkingStopLossPrice(Account account, Instrument instrument)
         {
-            Order sl = FindWorkingStopLossOrder(account, instrument);
+            Order sl = FindWorkingStopLossOrder(account, instrument, null);
             return sl != null ? sl.StopPrice : 0;
         }
 
@@ -1394,7 +1517,7 @@ namespace NinjaTrader.NinjaScript.AddOns
                     if (ord != null &&
                         ord.Instrument == instrument &&
                         ord.OrderType == OrderType.Limit &&
-                        (ord.OrderState == OrderState.Working || ord.OrderState == OrderState.Accepted || ord.OrderState == OrderState.Submitted))
+                        IsActiveWorkingOrder(ord.OrderState))
                     {
                         return ord.LimitPrice;
                     }
@@ -1405,22 +1528,22 @@ namespace NinjaTrader.NinjaScript.AddOns
 
         private static void CancelWorkingOrdersForInstrument(Account account, Instrument instrument)
         {
+            List<Order> toCancel = new List<Order>();
             lock (account.Orders)
             {
-                List<Order> toCancel = new List<Order>();
                 foreach (Order ord in account.Orders)
                 {
                     if (ord != null &&
                         ord.Instrument == instrument &&
-                        (ord.OrderState == OrderState.Working || ord.OrderState == OrderState.Accepted || ord.OrderState == OrderState.Submitted))
+                        IsActiveWorkingOrder(ord.OrderState))
                     {
                         toCancel.Add(ord);
                     }
                 }
-                if (toCancel.Count > 0)
-                {
-                    account.Cancel(toCancel);
-                }
+            }
+            if (toCancel.Count > 0)
+            {
+                account.Cancel(toCancel);
             }
         }
 
@@ -1642,7 +1765,17 @@ namespace NinjaTrader.NinjaScript.AddOns
                 {
                     sb.Append(Convert.ToString(val, CultureInfo.InvariantCulture));
                 }
-                else if (val is double || val is float || val is decimal)
+                else if (val is double)
+                {
+                    double dv = (double)val;
+                    sb.Append(double.IsNaN(dv) || double.IsInfinity(dv) ? "null" : dv.ToString(CultureInfo.InvariantCulture));
+                }
+                else if (val is float)
+                {
+                    float fv = (float)val;
+                    sb.Append(float.IsNaN(fv) || float.IsInfinity(fv) ? "null" : fv.ToString(CultureInfo.InvariantCulture));
+                }
+                else if (val is decimal)
                 {
                     sb.Append(Convert.ToString(val, CultureInfo.InvariantCulture));
                 }
@@ -1711,13 +1844,16 @@ namespace NinjaTrader.NinjaScript.AddOns
 
             private sealed class Parser
             {
+                private const int MaxDepth = 16;
                 private readonly string src;
                 private int pos;
+                private int depth;
 
                 public Parser(string json)
                 {
                     src = json ?? string.Empty;
                     pos = 0;
+                    depth = 0;
                 }
 
                 public object ParseValue()
@@ -1737,10 +1873,11 @@ namespace NinjaTrader.NinjaScript.AddOns
 
                 private Dictionary<string, object> ParseObject()
                 {
+                    if (++depth > MaxDepth) throw new FormatException("JSON nesting depth exceeded maximum");
                     Dictionary<string, object> dict = new Dictionary<string, object>(StringComparer.Ordinal);
                     pos++; // '{'
                     SkipWs();
-                    if (pos < src.Length && src[pos] == '}') { pos++; return dict; }
+                    if (pos < src.Length && src[pos] == '}') { pos++; depth--; return dict; }
                     while (pos < src.Length)
                     {
                         SkipWs();
@@ -1751,7 +1888,7 @@ namespace NinjaTrader.NinjaScript.AddOns
                         dict[key] = ParseValue();
                         SkipWs();
                         if (pos >= src.Length) throw new FormatException("unterminated object");
-                        if (src[pos] == '}') { pos++; return dict; }
+                        if (src[pos] == '}') { pos++; depth--; return dict; }
                         if (src[pos] != ',') throw new FormatException("expected ',' or '}'");
                         pos++;
                     }
@@ -1760,16 +1897,17 @@ namespace NinjaTrader.NinjaScript.AddOns
 
                 private List<object> ParseArray()
                 {
+                    if (++depth > MaxDepth) throw new FormatException("JSON nesting depth exceeded maximum");
                     List<object> list = new List<object>();
                     pos++; // '['
                     SkipWs();
-                    if (pos < src.Length && src[pos] == ']') { pos++; return list; }
+                    if (pos < src.Length && src[pos] == ']') { pos++; depth--; return list; }
                     while (pos < src.Length)
                     {
                         list.Add(ParseValue());
                         SkipWs();
                         if (pos >= src.Length) throw new FormatException("unterminated array");
-                        if (src[pos] == ']') { pos++; return list; }
+                        if (src[pos] == ']') { pos++; depth--; return list; }
                         if (src[pos] != ',') throw new FormatException("expected ',' or ']'");
                         pos++;
                     }

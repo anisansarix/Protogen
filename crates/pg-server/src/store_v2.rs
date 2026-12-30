@@ -468,7 +468,12 @@ impl SqliteStateStore {
         account_id: Option<&str>,
         days: Option<i64>,
     ) -> Result<Vec<StoredTradeRecord>, String> {
-        let cutoff = days.map(|d| (Utc::now() - Duration::days(d.max(1))).to_rfc3339());
+        let cutoff = days.and_then(|d| {
+            let clamped = d.clamp(1, 3650);
+            Duration::try_days(clamped)
+                .and_then(|dur| Utc::now().checked_sub_signed(dur))
+                .map(|ts| ts.to_rfc3339())
+        });
         let mut stmt = self
             .conn
             .prepare(
@@ -644,15 +649,17 @@ impl SqliteStateStore {
         else {
             return NewsCalendarStatus::Unavailable;
         };
+        if updated_at > now_utc + Duration::minutes(5) {
+            return NewsCalendarStatus::Unavailable;
+        }
         if now_utc.signed_duration_since(updated_at) > Duration::hours(max_age_hours.max(0)) {
             return NewsCalendarStatus::Stale {
                 last_updated_utc: Some(updated_at),
             };
         }
-        let Ok(mut stmt) = self
-            .conn
-            .prepare("SELECT id, title, currency, impact, event_time_utc FROM news_events ORDER BY event_time_utc")
-        else {
+        let Ok(mut stmt) = self.conn.prepare(
+            "SELECT id, title, currency, impact, event_time_utc FROM news_events ORDER BY event_time_utc",
+        ) else {
             return NewsCalendarStatus::Unavailable;
         };
         let Ok(rows) = stmt.query_map([], |r| {
@@ -667,23 +674,30 @@ impl SqliteStateStore {
             return NewsCalendarStatus::Unavailable;
         };
         let mut events = Vec::new();
-        for item in rows.flatten() {
-            let currency = serde_json::from_str::<Currency>(&format!("\"{}\"", item.2))
-                .unwrap_or(Currency::USD);
+        for row_res in rows {
+            let Ok(item) = row_res else {
+                return NewsCalendarStatus::Unavailable;
+            };
+            let Ok(currency) = serde_json::from_str::<Currency>(&format!("\"{}\"", item.2)) else {
+                return NewsCalendarStatus::Unavailable;
+            };
             let impact = match item.3.as_str() {
                 "low" => NewsImpact::Low,
                 "medium" => NewsImpact::Medium,
-                _ => NewsImpact::High,
+                "high" => NewsImpact::High,
+                _ => return NewsCalendarStatus::Unavailable,
             };
-            if let Ok(dt) = DateTime::parse_from_rfc3339(&item.4).map(|d| d.with_timezone(&Utc)) {
-                events.push(NewsEvent {
-                    id: item.0,
-                    title: item.1,
-                    currency,
-                    impact,
-                    event_time_utc: dt,
-                });
-            }
+            let Ok(dt) = DateTime::parse_from_rfc3339(&item.4).map(|d| d.with_timezone(&Utc))
+            else {
+                return NewsCalendarStatus::Unavailable;
+            };
+            events.push(NewsEvent {
+                id: item.0,
+                title: item.1,
+                currency,
+                impact,
+                event_time_utc: dt,
+            });
         }
         NewsCalendarStatus::Fresh {
             events,

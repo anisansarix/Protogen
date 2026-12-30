@@ -62,6 +62,24 @@ impl LocalBarCatalog {
         self.root.join(MANIFEST_NAME)
     }
 
+    fn validate_symbol(symbol: &str) -> Result<String, DataError> {
+        let sym = symbol.trim().to_ascii_uppercase();
+        let valid = !sym.is_empty()
+            && sym.len() <= 32
+            && !sym.contains("..")
+            && sym
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+        if !valid {
+            return Err(DataError::InvalidDataset {
+                symbol: sym,
+                timeframe: "ALL".to_owned(),
+                reason: "symbol contains invalid characters or path traversal".to_owned(),
+            });
+        }
+        Ok(sym)
+    }
+
     fn series_rel_path(symbol: &str, timeframe: Timeframe) -> PathBuf {
         PathBuf::from(symbol.to_ascii_uppercase())
             .join(timeframe.as_str())
@@ -100,7 +118,7 @@ impl LocalBarCatalog {
         csv_path: &Path,
         server_tz: &str,
     ) -> Result<CatalogEntry, DataError> {
-        let sym = symbol.to_ascii_uppercase();
+        let sym = Self::validate_symbol(symbol)?;
         let incoming = load_bars_from_csv_file(csv_path, &sym, timeframe, server_tz)?;
         self.upsert_bars(&sym, timeframe, &incoming)
     }
@@ -112,7 +130,7 @@ impl LocalBarCatalog {
         timeframe: Timeframe,
         incoming: &[UtcBar],
     ) -> Result<CatalogEntry, DataError> {
-        let sym = symbol.to_ascii_uppercase();
+        let sym = Self::validate_symbol(symbol)?;
         if incoming.is_empty() {
             return Err(DataError::InvalidDataset {
                 symbol: sym,

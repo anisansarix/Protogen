@@ -867,7 +867,8 @@ mod tests {
             }
         }
 
-        // Open MES in UsEquityIndex with 0.0055 risk -> adding 2 MGC (0.0008616) = 0.0063616 > 0.0060 total cap
+        // Open MES in UsEquityIndex with 0.0055 risk ($275). With only $45 DLL room remaining,
+        // C-RK-1 subtracts open SL risk first so remaining DLL room is $0 -> rejected safely.
         let open_heavy = vec![make_futures_pos(
             "MES",
             CorrelationGroup::UsEquityIndex,
@@ -875,11 +876,43 @@ mod tests {
             dec!(0.0055),
             1,
         )];
-        let rejected = RiskGuard::evaluate_futures_entry(&FuturesRiskGuardContext {
+        let rejected_dll = RiskGuard::evaluate_futures_entry(&FuturesRiskGuardContext {
             account_id: "lucid_flex_1",
             strategy_id: "gold_ny_pullback",
             profile: &profile,
             compliance: &comp,
+            instrument: &mgc,
+            live_spec: &spec,
+            open_positions: &open_heavy,
+            sibling_accounts: &[],
+            trades_today_for_symbol: 0,
+            closed_balance: dec!(50000.00),
+            effective_equity: dec!(50000.00),
+            direction: Direction::Long,
+            entry_price: dec!(2350.0),
+            stop_loss: dec!(2348.0),
+            take_profit: Some(dec!(2354.0)),
+            max_tick_age_seconds: 15,
+            max_allowed_spread_price: dec!(0.5),
+            max_contracts_cap: 20,
+            stops_level_ticks: 1,
+            now_utc: now,
+        })
+        .unwrap();
+        assert!(matches!(
+            rejected_dll,
+            FuturesRiskGuardOutcome::Rejected { .. }
+        ));
+
+        // With ample DLL/MLL room, open 0.0055 + 2 MGC (0.000864) = 0.006364 > 0.0060 total cap.
+        let mut comp_full_room = comp.clone();
+        comp_full_room.daily_loss_room_usd = dec!(1200.00);
+        comp_full_room.overall_dd_room_usd = dec!(2000.00);
+        let rejected = RiskGuard::evaluate_futures_entry(&FuturesRiskGuardContext {
+            account_id: "lucid_flex_1",
+            strategy_id: "gold_ny_pullback",
+            profile: &profile,
+            compliance: &comp_full_room,
             instrument: &mgc,
             live_spec: &spec,
             open_positions: &open_heavy,

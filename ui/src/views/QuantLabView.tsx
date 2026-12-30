@@ -96,6 +96,15 @@ export function QuantLabView({
             >
               <option value="asian_sweep">asian_sweep (FX)</option>
               <option value="london_pullback">london_pullback (FX)</option>
+              <option value="donchian_trend">donchian_trend (FX/Gold)</option>
+              <option value="tsmom_h4">tsmom_h4 (FX H4)</option>
+              <option value="swing_ema_pullback">swing_ema_pullback (FX)</option>
+              <option value="mean_reversion_bb">mean_reversion_bb (FX)</option>
+              <option value="london_orb_trend">london_orb_trend (FX)</option>
+              <option value="prev_day_breakout">prev_day_breakout (FX)</option>
+              <option value="opening_fade_reversion">opening_fade_reversion (FX)</option>
+              <option value="ny_momentum">ny_momentum (FX)</option>
+              <option value="vol_squeeze_breakout">vol_squeeze_breakout (FX)</option>
               <option value="ny_orb_trend">ny_orb_trend (Futures)</option>
               <option value="vwap_prevday_fade">vwap_prevday_fade (Futures)</option>
               <option value="gold_ny_pullback">gold_ny_pullback (MGC)</option>
@@ -156,6 +165,13 @@ export function QuantLabView({
           </p>
         )}
       </section>
+
+      {liveOnline && liveRuns.length === 0 && (
+        <div className="rounded-lg border border-[var(--border-hair)] bg-[var(--bg-surface)] p-6 text-center text-sm text-[var(--ink-secondary)]">
+          No saved evaluation runs in SQLite yet. Run an evaluation above to populate out-of-sample
+          metrics and promotion gate checks.
+        </div>
+      )}
 
       {liveOnline && liveRuns.length > 0 && (
         <div className="rounded-lg border border-[var(--border-hair)] bg-[var(--bg-surface)]">

@@ -61,15 +61,18 @@ impl Mt5ExecutionAdapter {
         &self.client
     }
 
-    /// Converts an MT5 raw broker timestamp string to UTC using `self.server_tz`.
-    fn raw_to_utc(&self, raw: &str) -> DateTime<Utc> {
-        parse_broker_naive(raw)
-            .ok()
-            .and_then(|naive| {
-                let tz = parse_tz(&self.server_tz).ok()?;
-                broker_local_to_utc(naive, tz).ok()
-            })
-            .unwrap_or(self.fallback_now_utc)
+    /// Converts an MT5 raw broker timestamp string to UTC using `self.server_tz` (fail-closed).
+    fn raw_to_utc(&self, raw: &str) -> Result<DateTime<Utc>, String> {
+        let naive = parse_broker_naive(raw)
+            .map_err(|err| format!("invalid MT5 timestamp '{raw}': {err}"))?;
+        let tz = parse_tz(&self.server_tz)
+            .map_err(|err| format!("invalid MT5 server_tz '{}': {err}", self.server_tz))?;
+        broker_local_to_utc(naive, tz).map_err(|err| {
+            format!(
+                "DST conversion failed for '{raw}' in '{}': {err}",
+                self.server_tz
+            )
+        })
     }
 
     fn find_cached_position(&self, symbol: &str, tag: &str) -> Result<&Mt5BrokerPosition, String> {
@@ -118,7 +121,7 @@ pub fn mt5_position_to_port_position(
         correlation_group: Some(correlation_group),
         micro_equivalent_count: 0,
         manual,
-        unrealized_pnl_usd: pos.profit,
+        unrealized_pnl_usd: pos.profit + pos.swap,
     }
 }
 
@@ -176,7 +179,7 @@ impl ExecutionPort for Mt5ExecutionAdapter {
         let ack: HandshakeAck = serde_json::from_value(resp.data.unwrap_or_default())
             .map_err(|e| format!("invalid MT5 handshake ack: {e}"))?;
         verify_handshake_binding(&self.policy, &ack).map_err(|e| e.to_string())?;
-        self.fallback_now_utc = self.raw_to_utc(&ack.server_time_raw);
+        self.fallback_now_utc = self.raw_to_utc(&ack.server_time_raw)?;
         Ok(HandshakeInfo {
             broker_kind: BrokerKind::Mt5,
             account_name: format!("{}@{}", ack.account_login, ack.account_server),
@@ -240,7 +243,7 @@ impl ExecutionPort for Mt5ExecutionAdapter {
         let data = resp
             .data
             .ok_or_else(|| "missing get_symbol_spec payload".to_owned())?;
-        parse_mt5_live_symbol_spec(&data, &self.server_tz, self.fallback_now_utc)
+        parse_mt5_live_symbol_spec(&data, &self.server_tz)
             .ok_or_else(|| "invalid MT5 LiveSymbolSpec payload".to_owned())
     }
 
@@ -325,13 +328,44 @@ impl ExecutionPort for Mt5ExecutionAdapter {
                 .error
                 .unwrap_or_else(|| "MT5 order_send failed".to_owned()));
         }
-        let ticket_id = resp
+        // ProtoGenBridge.mq5 returns "order" (and "deal"); never mask missing IDs as "unknown".
+        let ticket_val = resp
             .data
             .as_ref()
-            .and_then(|d| d.get("ticket"))
-            .map(|v| v.as_u64().map_or_else(|| v.to_string(), |n| n.to_string()))
-            .unwrap_or_else(|| "unknown".to_owned());
-        Ok(ticket_id)
+            .and_then(|d| d.get("order").or_else(|| d.get("ticket")))
+            .ok_or_else(|| "MT5 order_send response missing 'order' id".to_owned())?;
+        let ticket_num = ticket_val
+            .as_u64()
+            .or_else(|| ticket_val.as_str().and_then(|s| s.parse::<u64>().ok()))
+            .ok_or_else(|| format!("invalid MT5 order id in response: {ticket_val}"))?;
+        let fill_price = resp
+            .data
+            .as_ref()
+            .and_then(|d| d.get("fill_price"))
+            .and_then(serde_json::Value::as_str)
+            .and_then(|s| s.parse::<Decimal>().ok())
+            .unwrap_or(ticket.entry_price);
+        let filled_vol = resp
+            .data
+            .as_ref()
+            .and_then(|d| d.get("filled_volume"))
+            .and_then(serde_json::Value::as_str)
+            .and_then(|s| s.parse::<Decimal>().ok())
+            .filter(|v| *v > Decimal::ZERO)
+            .unwrap_or(ticket.final_lot_size);
+        self.cached_positions.push(Mt5BrokerPosition {
+            ticket: ticket_num,
+            symbol: ticket.symbol.clone(),
+            direction: ticket.direction,
+            magic_number: ticket.magic_number,
+            volume: filled_vol,
+            open_price: fill_price,
+            stop_loss: ticket.stop_loss,
+            take_profit: ticket.take_profit.unwrap_or(Decimal::ZERO),
+            profit: Decimal::ZERO,
+            swap: Decimal::ZERO,
+        });
+        Ok(ticket_num.to_string())
     }
 
     fn modify_stop_loss(&mut self, symbol: &str, tag: &str, new_sl: Decimal) -> Result<(), String> {
@@ -423,7 +457,7 @@ impl ExecutionPort for Mt5ExecutionAdapter {
                 BridgeEvent::Heartbeat {
                     server_time_raw, ..
                 } => {
-                    let at_utc = self.raw_to_utc(&server_time_raw);
+                    let at_utc = self.raw_to_utc(&server_time_raw)?;
                     self.fallback_now_utc = at_utc;
                     out.push(ExecutionEvent::Heartbeat { at_utc });
                 }
@@ -434,7 +468,7 @@ impl ExecutionPort for Mt5ExecutionAdapter {
                     server_time_raw,
                     ..
                 } => {
-                    let at_utc = self.raw_to_utc(&server_time_raw);
+                    let at_utc = self.raw_to_utc(&server_time_raw)?;
                     self.fallback_now_utc = at_utc;
                     out.push(ExecutionEvent::Tick {
                         symbol: symbol.to_ascii_uppercase(),
@@ -449,24 +483,20 @@ impl ExecutionPort for Mt5ExecutionAdapter {
     }
 }
 
-/// Parses an MT5 `get_symbol_spec` JSON payload into [`LiveSymbolSpec`].
+/// Parses an MT5 `get_symbol_spec` JSON payload into [`LiveSymbolSpec`] (fail-closed on bad timestamps).
 pub(crate) fn parse_mt5_live_symbol_spec(
     data: &serde_json::Value,
     server_tz: &str,
-    fallback_utc: DateTime<Utc>,
 ) -> Option<LiveSymbolSpec> {
     if let Ok(direct) = serde_json::from_value::<LiveSymbolSpec>(data.clone()) {
         return Some(direct);
     }
     let get_str = |k: &str| data.get(k).and_then(serde_json::Value::as_str);
     let parse_dec = |k: &str| get_str(k)?.parse::<Decimal>().ok();
-    let updated_at_utc = get_str("server_time_raw")
-        .and_then(|raw| parse_broker_naive(raw).ok())
-        .and_then(|naive| {
-            let tz = parse_tz(server_tz).ok()?;
-            broker_local_to_utc(naive, tz).ok()
-        })
-        .unwrap_or(fallback_utc);
+    let raw_ts = get_str("server_time_raw")?;
+    let naive = parse_broker_naive(raw_ts).ok()?;
+    let tz = parse_tz(server_tz).ok()?;
+    let updated_at_utc = broker_local_to_utc(naive, tz).ok()?;
 
     Some(LiveSymbolSpec {
         symbol: get_str("symbol")?.to_ascii_uppercase(),

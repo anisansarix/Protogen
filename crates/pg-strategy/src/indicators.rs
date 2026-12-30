@@ -138,7 +138,8 @@ pub fn efficiency_ratio(bars: &[UtcBar], period: usize) -> Option<Decimal> {
     checked_div(net_move, volatility, "er_div").ok()
 }
 
-/// Exact `Decimal` square root via Newton-Raphson iterations (zero floating-point math).
+/// Exact `Decimal` square root via magnitude-scaled Newton-Raphson iterations
+/// (zero floating-point math; converges accurately across tiny FX variances like `1e-12`).
 #[must_use]
 pub fn decimal_sqrt(value: Decimal) -> Option<Decimal> {
     if value < Decimal::ZERO {
@@ -147,14 +148,25 @@ pub fn decimal_sqrt(value: Decimal) -> Option<Decimal> {
     if value == Decimal::ZERO {
         return Some(Decimal::ZERO);
     }
-    let mut x = if value > Decimal::ONE {
-        value / dec!(2)
-    } else {
-        Decimal::ONE
-    };
-    for _ in 0..16 {
+    // Scale initial guess to ~sqrt(value) using powers of 100 so 1e-12..1e20 converge fast.
+    let mut scaled = value;
+    let mut guess_scale = Decimal::ONE;
+    while scaled < dec!(0.01) {
+        scaled *= dec!(100);
+        guess_scale /= dec!(10);
+    }
+    while scaled > dec!(100) {
+        scaled /= dec!(100);
+        guess_scale *= dec!(10);
+    }
+    let mut x = guess_scale * dec!(3);
+    if x <= Decimal::ZERO {
+        x = value;
+    }
+    for _ in 0..32 {
         let next = (x + value / x) / dec!(2);
-        if (next - x).abs() <= dec!(0.00000001) {
+        let tol = (x * dec!(0.000000000001)).max(Decimal::new(1, 24));
+        if (next - x).abs() <= tol {
             return Some(next);
         }
         x = next;
@@ -253,6 +265,18 @@ mod tests {
         assert_eq!(sma(&bars, 6), None);
         assert!(ema(&bars, 3).unwrap() > dec!(3.0));
         assert!(atr(&bars, 3).unwrap() > dec!(0.0));
+    }
+
+    #[test]
+    fn decimal_sqrt_converges_for_small_fx_variances_and_large_values() {
+        let tiny = decimal_sqrt(dec!(0.0000000001)).unwrap(); // 1e-10 -> 1e-5
+        assert!((tiny - dec!(0.00001)).abs() <= dec!(0.000000001));
+
+        let ultra_tiny = decimal_sqrt(dec!(0.000000000001)).unwrap(); // 1e-12 -> 1e-6
+        assert!((ultra_tiny - dec!(0.000001)).abs() <= dec!(0.0000000001));
+
+        let big = decimal_sqrt(dec!(10000000000)).unwrap(); // 1e10 -> 1e5
+        assert!((big - dec!(100000)).abs() <= dec!(0.001));
     }
 
     #[test]

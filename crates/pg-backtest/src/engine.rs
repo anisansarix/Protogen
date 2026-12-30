@@ -172,24 +172,38 @@ pub fn run_single_symbol_backtest(
     let mut emergency_flattens = 0usize;
     let mut rejection_reasons: BTreeMap<String, usize> = BTreeMap::new();
 
+    if instrument.quote_currency != pg_core::Currency::USD {
+        return Err(BacktestError::MissingFxRate {
+            currency: instrument.quote_currency,
+            at_utc: ltf_bars
+                .first()
+                .map(|b| b.close_time_utc())
+                .unwrap_or_else(Utc::now),
+        });
+    }
+
     for idx in 0..ltf_bars.len() {
         let bar = &ltf_bars[idx];
         let now_utc = bar.close_time_utc();
-        let bar_date = now_utc.date_naive();
+        let rollover_date = CostModel::fx_rollover_date_ny(now_utc);
         let spread = cost_model.spread_price(instrument, bar.spread_points, bar.session);
         let slippage = cost_model.slippage_price(instrument);
 
-        // 1. Accrue overnight swap (incl. 3x Wednesday) on rollover boundary.
+        // 1. Accrue overnight swap (incl. 3x Wednesday) on 17:00 America/New_York rollover boundary.
         if let Some(pos) = active.as_mut() {
-            if bar_date > pos.last_rollover_date {
-                let swap =
-                    cost_model.overnight_swap_usd(instrument, pos.direction, pos.lot_size, now_utc);
+            if rollover_date > pos.last_rollover_date {
+                let swap = cost_model.overnight_swap_for_session_usd(
+                    instrument,
+                    pos.direction,
+                    pos.lot_size,
+                    rollover_date,
+                );
                 pos.accrued_swap_usd += swap;
-                pos.last_rollover_date = bar_date;
+                pos.last_rollover_date = rollover_date;
             }
         }
 
-        // 2. Worst-case intra-bar SL/TP checks (SL checked BEFORE TP).
+        // 2. Worst-case intra-bar SL/TP checks (SL checked BEFORE TP; Short triggers & exits on Ask = Bid + spread).
         let mut exit_fill: Option<(Decimal, &'static str)> = None;
         if let Some(pos) = active.as_ref() {
             match pos.direction {
@@ -204,11 +218,14 @@ pub fn run_single_symbol_backtest(
                     }
                 }
                 Direction::Short => {
-                    if bar.high >= pos.stop_loss {
-                        let base_fill = bar.open.max(pos.stop_loss);
+                    let ask_open = bar.open + spread;
+                    let ask_high = bar.high + spread;
+                    let ask_low = bar.low + spread;
+                    if ask_high >= pos.stop_loss {
+                        let base_fill = ask_open.max(pos.stop_loss);
                         exit_fill = Some((base_fill + slippage, "stop_loss"));
                     } else if let Some(tp) = pos.take_profit {
-                        if bar.low <= tp {
+                        if ask_low <= tp {
                             exit_fill = Some((tp + slippage, "take_profit"));
                         }
                     }
@@ -258,7 +275,7 @@ pub fn run_single_symbol_backtest(
                 emergency_flattens += 1;
                 let fill = match pos.direction {
                     Direction::Long => bar.close - slippage,
-                    Direction::Short => bar.close + slippage,
+                    Direction::Short => bar.close + spread + slippage,
                 };
                 let trade = close_position_record(pos, fill, now_utc, "emergency_flatten");
                 balance += trade.net_pnl_usd;
@@ -298,7 +315,7 @@ pub fn run_single_symbol_backtest(
                 if let Some(pos) = active.take() {
                     let fill = match pos.direction {
                         Direction::Long => bar.close - slippage,
-                        Direction::Short => bar.close + slippage,
+                        Direction::Short => bar.close + spread + slippage,
                     };
                     let trade = close_position_record(pos, fill, now_utc, "eod_flat");
                     balance += trade.net_pnl_usd;
@@ -382,7 +399,7 @@ pub fn run_single_symbol_backtest(
                             opened_at_utc: now_utc,
                             commission_usd: comm,
                             accrued_swap_usd: Decimal::ZERO,
-                            last_rollover_date: bar_date,
+                            last_rollover_date: rollover_date,
                         };
                         trades_today += 1;
                         active = Some(pos);
@@ -400,10 +417,11 @@ pub fn run_single_symbol_backtest(
 
     // Mandatory end-of-backtest force-close so open trades are NEVER dropped.
     if let (Some(pos), Some(last_bar)) = (active.take(), ltf_bars.last()) {
+        let spread = cost_model.spread_price(instrument, last_bar.spread_points, last_bar.session);
         let slippage = cost_model.slippage_price(instrument);
         let fill = match pos.direction {
             Direction::Long => last_bar.close - slippage,
-            Direction::Short => last_bar.close + slippage,
+            Direction::Short => last_bar.close + spread + slippage,
         };
         let trade =
             close_position_record(pos, fill, last_bar.close_time_utc(), "forced_eod_backtest");

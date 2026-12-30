@@ -51,7 +51,7 @@ impl Default for McpContext {
 }
 
 fn open_ro(path: &Path) -> Result<Connection, String> {
-    Connection::open_with_flags(
+    let conn = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
@@ -60,7 +60,10 @@ fn open_ro(path: &Path) -> Result<Connection, String> {
             "failed to open read-only SQLite '{}': {err}",
             path.display()
         )
-    })
+    })?;
+    conn.pragma_update(None, "busy_timeout", 5000)
+        .map_err(|err| format!("failed to set busy_timeout: {err}"))?;
+    Ok(conn)
 }
 
 /// Executes an allowlisted MCP tool with real read-only DB or sandboxed research logic.
@@ -383,17 +386,103 @@ fn load_account_eval(
         microscalp_halt_latched: opt.microscalp_halt_latched.unwrap_or(false),
     };
 
-    let open_positions: Vec<OpenPosition> = conn
+    let mut open_positions: Vec<OpenPosition> = Vec::new();
+    if table_columns(conn, "shared_open_positions")
+        .map(|c| !c.is_empty())
+        .unwrap_or(false)
+    {
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT symbol, correlation_group, direction, risk_pct,
+                    micro_equivalent_count
+             FROM shared_open_positions WHERE account_id = ?1 ORDER BY position_id",
+        ) {
+            if let Ok(rows) = stmt.query_map(params![account_id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, i64>(4)?,
+                ))
+            }) {
+                for row in rows.flatten() {
+                    let sym_up = row.0.trim().to_ascii_uppercase();
+                    let (base_currency, quote_currency) = if sym_up.len() >= 6 {
+                        let b = serde_json::from_str::<pg_core::Currency>(&format!(
+                            "\"{}\"",
+                            &sym_up[0..3]
+                        ));
+                        let q = serde_json::from_str::<pg_core::Currency>(&format!(
+                            "\"{}\"",
+                            &sym_up[3..6]
+                        ));
+                        match (b, q) {
+                            (Ok(base), Ok(quote)) => (base, quote),
+                            _ => (pg_core::Currency::USD, pg_core::Currency::USD),
+                        }
+                    } else if sym_up.starts_with("MGC") || sym_up.starts_with("GC") {
+                        (pg_core::Currency::XAU, pg_core::Currency::USD)
+                    } else if sym_up.starts_with("MSI")
+                        || sym_up.starts_with("SIL")
+                        || sym_up.starts_with("SI")
+                    {
+                        (pg_core::Currency::XAG, pg_core::Currency::USD)
+                    } else {
+                        (pg_core::Currency::USD, pg_core::Currency::USD)
+                    };
+                    let direction = if row.2.eq_ignore_ascii_case("short") {
+                        pg_core::Direction::Short
+                    } else {
+                        pg_core::Direction::Long
+                    };
+                    let risk_pct = Decimal::from_str(&row.3).unwrap_or(Decimal::ZERO);
+                    let correlation_group = row.1.as_deref().and_then(|g| {
+                        serde_json::from_str::<pg_core::CorrelationGroup>(&format!("\"{g}\"")).ok()
+                    });
+                    open_positions.push(OpenPosition {
+                        symbol: row.0,
+                        base_currency,
+                        quote_currency,
+                        direction,
+                        risk_pct,
+                        correlation_group,
+                        micro_equivalent_count: u32::try_from(row.4.max(0)).unwrap_or(0),
+                    });
+                }
+            }
+        }
+    }
+
+    let snap_row: Option<(i64, String, String, String)> = conn
         .query_row(
-            "SELECT open_positions_json FROM bridge_snapshots WHERE account_id = ?1 AND connected = 1",
+            "SELECT connected, balance, equity, open_positions_json
+             FROM bridge_snapshots WHERE account_id = ?1",
             params![account_id],
-            |r| r.get::<_, String>(0),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()
         .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+        .flatten();
+    let (live_balance, live_equity) = match snap_row {
+        Some((1, bal_s, eq_s, pos_json)) => {
+            if open_positions.is_empty() {
+                if let Ok(parsed) = serde_json::from_str::<Vec<OpenPosition>>(&pos_json) {
+                    open_positions = parsed;
+                }
+            }
+            let b = Decimal::from_str(&bal_s).unwrap_or(Decimal::ZERO);
+            let e = Decimal::from_str(&eq_s).unwrap_or(Decimal::ZERO);
+            // Migration 0002 defaults omitted snapshot columns to '0.00'; fall back to
+            // persisted sod_equity only when both snapshot values are unset zeros.
+            if b > Decimal::ZERO || e > Decimal::ZERO {
+                (b, if e > Decimal::ZERO { e } else { b })
+            } else {
+                (state.sod_equity, state.sod_equity)
+            }
+        }
+        _ => (state.sod_equity, state.sod_equity),
+    };
+
     let net_exposure = CurrencyExposureMatrix::from_positions(&open_positions).net_by_currency;
     let correlation_exposure = CorrelationExposureMatrix::from_positions(&open_positions);
 
@@ -403,10 +492,45 @@ fn load_account_eval(
         now,
         DEFAULT_MAX_NEWS_AGE_HOURS,
     );
-    let sod = state.sod_equity;
-    let decision = evaluate_compliance(&profile, &mut state, sod, sod, now, None, &news)
-        .map_err(|e| e.to_string())?;
-    let closed_profit_usd = sod
+    let mut decision = evaluate_compliance(
+        &profile,
+        &mut state,
+        live_balance,
+        live_equity,
+        now,
+        None,
+        &news,
+    )
+    .map_err(|e| e.to_string())?;
+
+    // Reflect persisted operator kill switch from account_runtime_flags.
+    if table_columns(conn, "account_runtime_flags")
+        .map(|c| !c.is_empty())
+        .unwrap_or(false)
+    {
+        let ks_opt: Option<(i64, String)> = conn
+            .query_row(
+                "SELECT kill_switch_active, kill_switch_reason FROM account_runtime_flags WHERE account_id = ?1",
+                params![account_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        if let Some((1, ks_reason)) = ks_opt {
+            decision.can_open_new_entry = false;
+            decision.risk_multiplier = Decimal::ZERO;
+            decision.status = pg_compliance::ComplianceStatus::EntryHalted;
+            let msg = if ks_reason.trim().is_empty() {
+                "kill switch engaged".to_owned()
+            } else {
+                format!("kill switch engaged: {ks_reason}")
+            };
+            decision.block_reasons.push(msg);
+        }
+    }
+
+    let closed_profit_usd = live_balance
         .checked_sub(profile.initial_balance)
         .unwrap_or(Decimal::ZERO);
     let scaling_cap_micros = resolve_scaling_cap_micros(closed_profit_usd, &profile.scaling_tiers);
@@ -528,8 +652,12 @@ fn handle_trade_journal(args: &Value, ctx: &McpContext) -> Result<Value, String>
         .get("days")
         .and_then(Value::as_i64)
         .unwrap_or(30)
-        .max(1);
-    let cutoff = (Utc::now() - Duration::days(days)).to_rfc3339();
+        .clamp(1, 3650);
+    let dur = Duration::try_days(days).ok_or_else(|| "days out of range".to_owned())?;
+    let cutoff = Utc::now()
+        .checked_sub_signed(dur)
+        .ok_or_else(|| "days underflow".to_owned())?
+        .to_rfc3339();
     let mut stmt = conn
         .prepare(
             "SELECT id, account_id, strategy_id, symbol, direction, lot_size, slippage_pips,
@@ -575,7 +703,11 @@ fn handle_strategy_attribution(args: &Value, ctx: &McpContext) -> Result<Value, 
         .get("group_by")
         .and_then(Value::as_str)
         .unwrap_or("pair");
-    let cutoff = (Utc::now() - Duration::days(days)).to_rfc3339();
+    let dur = Duration::try_days(days).ok_or_else(|| "days out of range".to_owned())?;
+    let cutoff = Utc::now()
+        .checked_sub_signed(dur)
+        .ok_or_else(|| "days underflow".to_owned())?
+        .to_rfc3339();
     let mut stmt = conn
         .prepare(
             "SELECT symbol, session, strategy_id, net_pnl_usd, r_multiple, opened_at_utc
@@ -655,39 +787,64 @@ fn handle_run_backtest(
         .get("server_tz")
         .and_then(Value::as_str)
         .unwrap_or("Europe/Athens");
-    let symbols: Vec<String> = args
+    let raw_symbols: Vec<String> = args
         .get("symbols")
         .and_then(Value::as_array)
         .map(|arr| {
             arr.iter()
                 .filter_map(Value::as_str)
-                .map(|s| s.to_ascii_uppercase())
+                .map(|s| s.trim().to_ascii_uppercase())
                 .collect()
         })
         .unwrap_or_else(|| vec!["EURUSD".to_owned()]);
+    let mut symbols = Vec::new();
+    for s in raw_symbols {
+        if s.is_empty()
+            || s.len() > 32
+            || !s
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Err(format!("invalid symbol identifier: '{s}'"));
+        }
+        if !symbols.contains(&s) {
+            symbols.push(s);
+        }
+    }
+    if symbols.is_empty() || symbols.len() > 16 {
+        return Err("symbols must contain 1..=16 unique valid entries".to_owned());
+    }
 
     let profile = resolve_required_firm_profile(args, ctx)?;
+    let inst_base = ctx.config_dir.join("instruments");
     let mut datasets = Vec::with_capacity(symbols.len());
     for sym in &symbols {
-        let inst_path = ctx
-            .config_dir
-            .join("instruments")
-            .join(format!("{sym}.toml"));
+        let inst_path = inst_base.join(format!("{sym}.toml"));
+        if inst_path.exists() && inst_base.exists() {
+            let cb = inst_base.canonicalize().map_err(|e| e.to_string())?;
+            let ci = inst_path.canonicalize().map_err(|e| e.to_string())?;
+            if !ci.starts_with(&cb) {
+                return Err(format!("symbol path escapes config dir: '{sym}'"));
+            }
+        }
         let instrument = InstrumentConfig::from_toml_file(&inst_path).map_err(|e| e.to_string())?;
-        let ltf_bars = load_bars_from_csv_file(
-            &ctx.raw_data_dir.join(format!("{sym}_M15.csv")),
-            sym,
-            Timeframe::M15,
-            server_tz,
-        )
-        .map_err(|e| e.to_string())?;
-        let htf_bars = load_bars_from_csv_file(
-            &ctx.raw_data_dir.join(format!("{sym}_H1.csv")),
-            sym,
-            Timeframe::H1,
-            server_tz,
-        )
-        .map_err(|e| e.to_string())?;
+        let ltf_path = ctx.raw_data_dir.join(format!("{sym}_M15.csv"));
+        let htf_path = ctx.raw_data_dir.join(format!("{sym}_H1.csv"));
+        if ctx.raw_data_dir.exists() {
+            let db = ctx.raw_data_dir.canonicalize().map_err(|e| e.to_string())?;
+            for p in [&ltf_path, &htf_path] {
+                if p.exists() {
+                    let cp = p.canonicalize().map_err(|e| e.to_string())?;
+                    if !cp.starts_with(&db) {
+                        return Err(format!("data path escapes raw dir: '{sym}'"));
+                    }
+                }
+            }
+        }
+        let ltf_bars = load_bars_from_csv_file(&ltf_path, sym, Timeframe::M15, server_tz)
+            .map_err(|e| e.to_string())?;
+        let htf_bars = load_bars_from_csv_file(&htf_path, sym, Timeframe::H1, server_tz)
+            .map_err(|e| e.to_string())?;
         datasets.push(LoadedSymbolData {
             instrument,
             ltf_bars,

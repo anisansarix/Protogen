@@ -62,9 +62,9 @@ export function ConfirmDialog({
       onClose={handleClose}
     >
       <div className="p-6">
-        <h1 id={titleId} className="text-lg font-semibold text-[var(--ink-primary)]">
+        <h2 id={titleId} className="text-lg font-semibold text-[var(--ink-primary)]">
           {title}
-        </h1>
+        </h2>
         <p id={descId} className="mt-2 text-sm text-[var(--ink-secondary)]">
           {description}
         </p>

@@ -281,7 +281,9 @@ pub fn check_anti_hedging(
         }
 
         if !sibling.healthy {
-            if sibling.unknown_exposure_groups.contains(&group) {
+            let entirely_unknown =
+                sibling.unknown_exposure_groups.is_empty() && sibling.open_groups.is_empty();
+            if entirely_unknown || sibling.unknown_exposure_groups.contains(&group) {
                 violations.push(format!(
                     "anti-hedging fail-closed: sibling account '{}' is disconnected/stale with unknown {group} exposure",
                     sibling.account_id

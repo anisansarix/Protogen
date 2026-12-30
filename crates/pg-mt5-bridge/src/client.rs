@@ -1,7 +1,7 @@
 //! Single-owner framed loopback TCP client session separating unsolicited
 //! [`BridgeEvent`] frames (`tick`, `heartbeat`) from correlated [`BridgeResponse`]s.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -129,10 +129,13 @@ impl BridgeClient {
     }
 
     fn read_next_frame(&mut self) -> Result<BridgeFrame, BridgeError> {
-        let mut line = String::new();
+        let max_read = MAX_FRAME_BYTES + 2;
+        let mut buf = Vec::new();
         let n = self
             .reader
-            .read_line(&mut line)
+            .by_ref()
+            .take((max_read + 1) as u64)
+            .read_until(b'\n', &mut buf)
             .map_err(|err| BridgeError::InvalidFrame {
                 reason: format!("read_line failed: {err}"),
             })?;
@@ -141,13 +144,13 @@ impl BridgeClient {
                 reason: "peer closed TCP connection".to_owned(),
             });
         }
-        if line.len() > MAX_FRAME_BYTES + 2 {
+        if buf.len() > max_read {
             return Err(BridgeError::FrameTooLarge {
-                len: line.len(),
+                len: buf.len(),
                 max: MAX_FRAME_BYTES,
             });
         }
-        decode_incoming_frame(line.as_bytes())
+        decode_incoming_frame(&buf)
     }
 }
 
@@ -236,6 +239,32 @@ mod tests {
         let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         let mut client = BridgeClient::from_stream(stream, Duration::from_secs(2)).unwrap();
         assert!(client.call(BridgeCommand::Ping).is_err());
+        peer.join().unwrap();
+    }
+
+    #[test]
+    fn oversized_unterminated_frame_rejected_without_unbounded_read() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let peer = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut req_line = String::new();
+            let _ = reader.read_line(&mut req_line);
+            let chunk = vec![b'A'; 4096];
+            for _ in 0..((MAX_FRAME_BYTES / 4096) + 4) {
+                if stream.write_all(&chunk).is_err() {
+                    break;
+                }
+            }
+            let _ = stream.flush();
+        });
+        let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mut client = BridgeClient::from_stream(stream, Duration::from_secs(2)).unwrap();
+        assert!(matches!(
+            client.call(BridgeCommand::Ping),
+            Err(BridgeError::FrameTooLarge { .. })
+        ));
         peer.join().unwrap();
     }
 }

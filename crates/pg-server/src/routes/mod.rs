@@ -6,7 +6,9 @@ pub mod desk;
 pub mod ops;
 pub mod quant;
 
-use axum::http::{HeaderValue, Method, StatusCode};
+use axum::extract::Request;
+use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -18,14 +20,65 @@ use tower_http::services::ServeDir;
 use crate::api::ApiEnvelope;
 use crate::state::AppState;
 
+/// Loopback browser origins permitted for CORS and WebSocket upgrades.
+pub const ALLOWED_ORIGINS: &[&str] = &[
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "http://127.0.0.1:4173",
+    "http://localhost:4173",
+    "http://127.0.0.1:8787",
+    "http://localhost:8787",
+];
+
+fn is_loopback_host_header(host: &str) -> bool {
+    let trimmed = host.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let bare = if let Some(rest) = trimmed.strip_prefix('[') {
+        match rest.split_once(']') {
+            Some((ipv6, port_part))
+                if port_part.is_empty()
+                    || port_part
+                        .strip_prefix(':')
+                        .is_some_and(|p| p.parse::<u16>().is_ok()) =>
+            {
+                ipv6
+            }
+            _ => return false,
+        }
+    } else if let Some((h, p)) = trimmed.rsplit_once(':') {
+        if p.parse::<u16>().is_err() {
+            return false;
+        }
+        h
+    } else {
+        trimmed
+    };
+    matches!(bare, "127.0.0.1" | "localhost" | "::1")
+}
+
+async fn reject_non_loopback_host(req: Request, next: Next) -> Response {
+    if let Some(host_val) = req.headers().get(header::HOST) {
+        let Ok(host_str) = host_val.to_str() else {
+            return err_response(StatusCode::FORBIDDEN, "invalid Host header");
+        };
+        if !is_loopback_host_header(host_str) {
+            return err_response(
+                StatusCode::FORBIDDEN,
+                "forbidden: non-loopback Host header (DNS rebinding guard)",
+            );
+        }
+    }
+    next.run(req).await
+}
+
 /// Builds the complete `pg-server` HTTP + WebSocket router.
 pub fn build_router(state: AppState, serve_ui: bool) -> Router {
-    let allowed_origins = [
-        HeaderValue::from_static("http://127.0.0.1:5173"),
-        HeaderValue::from_static("http://localhost:5173"),
-        HeaderValue::from_static("http://127.0.0.1:4173"),
-        HeaderValue::from_static("http://127.0.0.1:8787"),
-    ];
+    let allowed_origins: Vec<HeaderValue> = ALLOWED_ORIGINS
+        .iter()
+        .filter_map(|o| HeaderValue::from_str(o).ok())
+        .collect();
     let cors = CorsLayer::new()
         .allow_origin(allowed_origins)
         .allow_methods([
@@ -77,6 +130,7 @@ pub fn build_router(state: AppState, serve_ui: bool) -> Router {
         .route("/api/v1/ops/export-brief", post(ops::export_brief))
         .route("/api/v1/ws/events", get(ops::ws_events))
         .with_state(state)
+        .layer(middleware::from_fn(reject_non_loopback_host))
         .layer(cors);
 
     if serve_ui {

@@ -100,9 +100,19 @@ pub async fn create_account(
     State(state): State<AppState>,
     Json(req): Json<CreateAccountRequest>,
 ) -> Response {
-    let Some(account_id) = req.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+    let Some(raw_id) = req.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
         return err_response(StatusCode::BAD_REQUEST, "id is required");
     };
+    let account_id = match crate::state::validate_safe_id(raw_id, "account id") {
+        Ok(id) => id,
+        Err(err) => return err_response(StatusCode::BAD_REQUEST, err),
+    };
+    if !matches!(req.execution_mode.as_str(), "signal_only" | "demo" | "live") {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            format!("invalid execution_mode '{}'", req.execution_mode),
+        );
+    }
     let Some(firm_profile_id) = req
         .firm_profile_id
         .as_deref()
@@ -155,6 +165,21 @@ pub async fn create_account(
         .filter(|s| !s.is_empty())
         .unwrap_or(&profile.reset_timezone)
         .to_owned();
+    if !matches!(
+        program_type.as_str(),
+        "instant" | "one_step" | "two_step" | "futures_eval" | "futures_funded"
+    ) {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            format!("invalid program_type '{program_type}'"),
+        );
+    }
+    if pg_core::parse_tz(&reset_timezone).is_err() {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            format!("invalid IANA reset_timezone '{reset_timezone}'"),
+        );
+    }
     let initial_balance = req
         .initial_balance
         .as_deref()
@@ -162,9 +187,18 @@ pub async fn create_account(
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| profile.initial_balance.to_string());
+    let init = match initial_balance.parse::<Decimal>() {
+        Ok(d) if d > Decimal::ZERO => d,
+        _ => {
+            return err_response(
+                StatusCode::BAD_REQUEST,
+                format!("initial_balance must be a positive decimal, got '{initial_balance}'"),
+            );
+        }
+    };
 
     let record = StoredAccountRecord {
-        id: account_id.to_owned(),
+        id: account_id.clone(),
         name: req.name,
         firm: req.firm,
         program_type,
@@ -178,15 +212,21 @@ pub async fn create_account(
         account_phase,
     };
 
-    let init = record
-        .initial_balance
-        .parse::<Decimal>()
-        .unwrap_or(profile.initial_balance);
     let threshold = qualifying_threshold_usd(&profile, init);
 
     let Ok(mut store) = state.store.lock() else {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, "store lock poisoned");
     };
+    match store.account_exists(&record.id) {
+        Ok(true) => {
+            return err_response(
+                StatusCode::CONFLICT,
+                format!("account '{}' already exists", record.id),
+            );
+        }
+        Err(err) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, err),
+        Ok(false) => {}
+    }
     if let Err(err) = store.upsert_account(&record) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, err);
     }
@@ -341,6 +381,10 @@ pub fn load_summary(
     let now = Utc::now();
     let news = store.load_news_status(now, pg_compliance::DEFAULT_MAX_NEWS_AGE_HOURS);
 
+    let shared_positions = store
+        .load_open_positions_for_exposure(account_id)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
     let (balance, equity, open_positions) = match bridge {
         Some(snap) if snap.connected => {
             let b = snap
@@ -348,11 +392,19 @@ pub fn load_summary(
                 .parse::<Decimal>()
                 .unwrap_or(comp_state.sod_equity);
             let e = snap.equity.parse::<Decimal>().unwrap_or(b);
-            let ops: Vec<OpenPosition> =
-                serde_json::from_str(&snap.open_positions_json).unwrap_or_default();
+            let ops = if !shared_positions.is_empty() {
+                shared_positions
+            } else {
+                serde_json::from_str::<Vec<OpenPosition>>(&snap.open_positions_json)
+                    .unwrap_or_default()
+            };
             (b, e, ops)
         }
-        _ => (comp_state.sod_equity, comp_state.sod_equity, Vec::new()),
+        _ => (
+            comp_state.sod_equity,
+            comp_state.sod_equity,
+            shared_positions,
+        ),
     };
 
     build_compliance_summary(

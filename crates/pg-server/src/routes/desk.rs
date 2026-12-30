@@ -62,7 +62,7 @@ pub async fn manual_log_ticket(
     };
     match store.update_ticket_status(&ticket_id, "approved_manual", None) {
         Ok(true) => {
-            let _ = store.log_audit_now("system", "ticket_manual_logged", &ticket_id);
+            let _ = store.log_system_audit_now("ticket_manual_logged", &ticket_id);
             drop(store);
             state.emit(
                 "ticket",
@@ -87,11 +87,8 @@ pub async fn skip_ticket(
     };
     match store.update_ticket_status(&ticket_id, "skipped", Some(&req.reason)) {
         Ok(true) => {
-            let _ = store.log_audit_now(
-                "system",
-                "ticket_skipped",
-                &format!("{ticket_id}: {}", req.reason),
-            );
+            let _ = store
+                .log_system_audit_now("ticket_skipped", &format!("{ticket_id}: {}", req.reason));
             drop(store);
             state.emit(
                 "ticket",

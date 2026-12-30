@@ -217,6 +217,12 @@ void ReadAvailableFrames()
 void HandleFrame(const string json)
 {
    string req_id   = JsonGetString(json, "request_id");
+   long schema_ver = JsonGetLong(json, "schema_version");
+   if(schema_ver != PG_SCHEMA_VERSION)
+   {
+      SendError(req_id, StringFormat("schema_version mismatch: expected %d got %I64d", PG_SCHEMA_VERSION, schema_ver));
+      return;
+   }
    string cmd_obj  = JsonGetObject(json, "cmd");
    string cmd_type = JsonGetString(cmd_obj, "type");
 
@@ -515,9 +521,19 @@ void HandleOrderSend(const string req_id, const string cmd)
    long deviation  = JsonGetLong(cmd, "deviation_points");
    if(deviation <= 0) deviation = InpMaxDeviationPts;
 
+   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED))
+   {
+      SendError(req_id, "trading is disabled in MT5 terminal or EA settings");
+      return;
+   }
    if(magic <= 0)
    {
       SendError(req_id, "order_send requires positive magic_number");
+      return;
+   }
+   if(volume <= 0.0)
+   {
+      SendError(req_id, "order_send requires positive volume");
       return;
    }
    if(sl <= 0.0)
@@ -531,8 +547,28 @@ void HandleOrderSend(const string req_id, const string cmd)
       return;
    }
 
+   double vol_min  = SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN);
+   double vol_max  = SymbolInfoDouble(sym, SYMBOL_VOLUME_MAX);
+   double vol_step = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP);
+   if(volume < vol_min - 1e-12 || volume > vol_max + 1e-12)
+   {
+      SendError(req_id, StringFormat("volume %.4f out of bounds [%.4f, %.4f]", volume, vol_min, vol_max));
+      return;
+   }
+   if(vol_step > 0.0)
+   {
+      double steps = volume / vol_step;
+      if(MathAbs(steps - MathRound(steps)) > 1e-6)
+      {
+         SendError(req_id, StringFormat("volume %.4f does not align to volume_step %.4f", volume, vol_step));
+         return;
+      }
+   }
+
    int digits      = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
    double point    = SymbolInfoDouble(sym, SYMBOL_POINT);
+   double tick_sz  = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE);
+   if(tick_sz <= 0.0) tick_sz = point;
    long stops_pts  = SymbolInfoInteger(sym, SYMBOL_TRADE_STOPS_LEVEL);
    double min_dist = stops_pts * point;
    double ask      = SymbolInfoDouble(sym, SYMBOL_ASK);
@@ -549,8 +585,8 @@ void HandleOrderSend(const string req_id, const string cmd)
    req.magic     = (ulong)magic;
    req.deviation = (ulong)deviation;
    req.comment   = "PG:" + StringSubstr(idem_key, 0, 20);
-   req.sl        = NormalizeDouble(sl, digits);
-   req.tp        = (tp > 0.0) ? NormalizeDouble(tp, digits) : 0.0;
+   req.sl        = NormalizeDouble(MathRound(sl / tick_sz) * tick_sz, digits);
+   req.tp        = (tp > 0.0) ? NormalizeDouble(MathRound(tp / tick_sz) * tick_sz, digits) : 0.0;
    req.type_filling = ResolveFillingMode(sym);
 
    if(dir == "long")
@@ -560,6 +596,11 @@ void HandleOrderSend(const string req_id, const string cmd)
       if(ask - req.sl < min_dist)
       {
          SendError(req_id, "SL violates broker stops_level for BUY");
+         return;
+      }
+      if(req.tp > 0.0 && req.tp - ask < min_dist)
+      {
+         SendError(req_id, "TP violates broker stops_level for BUY");
          return;
       }
    }
@@ -572,6 +613,11 @@ void HandleOrderSend(const string req_id, const string cmd)
          SendError(req_id, "SL violates broker stops_level for SELL");
          return;
       }
+      if(req.tp > 0.0 && bid - req.tp < min_dist)
+      {
+         SendError(req_id, "TP violates broker stops_level for SELL");
+         return;
+      }
    }
    else
    {
@@ -579,12 +625,14 @@ void HandleOrderSend(const string req_id, const string cmd)
       return;
    }
 
-   RecordIdempotencyKey(idem_key);
-   if(!OrderSend(req, res))
+   bool ok = OrderSend(req, res);
+   bool accepted = ok && (res.retcode == TRADE_RETCODE_DONE || res.retcode == TRADE_RETCODE_DONE_PARTIAL || res.retcode == TRADE_RETCODE_PLACED);
+   if(!accepted)
    {
       SendError(req_id, StringFormat("OrderSend failed retcode=%u comment=%s", res.retcode, res.comment));
       return;
    }
+   RecordIdempotencyKey(idem_key);
 
    string data = StringFormat(
       "{\"retcode\":%u,\"order\":%I64u,\"deal\":%I64u,\"filled_volume\":\"%s\",\"fill_price\":\"%s\",\"comment\":\"%s\"}",
@@ -651,7 +699,7 @@ void HandleModifySltp(const string req_id, const string cmd)
    req.sl       = norm_sl;
    req.tp       = norm_tp;
 
-   if(!OrderSend(req, res))
+   if(!OrderSend(req, res) || (res.retcode != TRADE_RETCODE_DONE && res.retcode != TRADE_RETCODE_NO_CHANGES))
    {
       SendError(req_id, StringFormat("modify SLTP failed retcode=%u comment=%s", res.retcode, res.comment));
       return;
@@ -691,7 +739,7 @@ void HandleClosePosition(const string req_id, const string cmd)
    req.symbol       = sym;
    req.volume       = vol;
    req.magic        = (ulong)PositionGetInteger(POSITION_MAGIC);
-   req.deviation    = (ulong)InpMaxDeviationPts;
+   req.deviation    = emergency ? (ulong)MathMax(InpMaxDeviationPts * 10, 200) : (ulong)InpMaxDeviationPts;
    req.type_filling = ResolveFillingMode(sym);
    if(pos_type == POSITION_TYPE_BUY)
    {
@@ -704,7 +752,7 @@ void HandleClosePosition(const string req_id, const string cmd)
       req.price = SymbolInfoDouble(sym, SYMBOL_ASK);
    }
 
-   if(!OrderSend(req, res))
+   if(!OrderSend(req, res) || (res.retcode != TRADE_RETCODE_DONE && res.retcode != TRADE_RETCODE_DONE_PARTIAL))
    {
       SendError(req_id, StringFormat("close failed retcode=%u comment=%s", res.retcode, res.comment));
       return;
@@ -810,80 +858,166 @@ string JsonEscape(const string s)
    return(out);
 }
 
-// Minimal JSON field extractors for well-formed ProtoGen v1 frames
-string JsonGetObject(const string json, const string key)
+// Depth-aware top-level JSON field extractors handling null, nested keys, and escaped quotes/backslashes.
+int JsonSkipWs(const string json, int pos)
 {
-   string needle = "\"" + key + "\"";
-   int pos = StringFind(json, needle);
-   if(pos < 0) return("");
-   int brace = StringFind(json, "{", pos + StringLen(needle));
-   if(brace < 0) return("");
-   int depth = 0;
-   bool in_str = false;
    int n = StringLen(json);
-   for(int i = brace; i < n; i++)
+   while(pos < n)
+   {
+      ushort ch = StringGetCharacter(json, pos);
+      if(ch != ' ' && ch != '\t' && ch != '\r' && ch != '\n')
+         break;
+      pos++;
+   }
+   return(pos);
+}
+
+int JsonScanStringEnd(const string json, int q1)
+{
+   int n = StringLen(json);
+   int i = q1 + 1;
+   while(i < n)
    {
       ushort ch = StringGetCharacter(json, i);
-      if(ch == '"' && (i == 0 || StringGetCharacter(json, i - 1) != '\\'))
-         in_str = !in_str;
-      if(!in_str)
+      if(ch == '\\')
       {
-         if(ch == '{') depth++;
-         else if(ch == '}')
-         {
-            depth--;
-            if(depth == 0)
-               return StringSubstr(json, brace, i - brace + 1);
-         }
+         i += 2;
+         continue;
       }
+      if(ch == '"')
+         return(i);
+      i++;
    }
-   return("");
+   return(-1);
+}
+
+int JsonSkipValue(const string json, int pos)
+{
+   int n = StringLen(json);
+   pos = JsonSkipWs(json, pos);
+   if(pos >= n) return(n);
+   ushort ch = StringGetCharacter(json, pos);
+   if(ch == '"')
+   {
+      int endq = JsonScanStringEnd(json, pos);
+      return (endq < 0) ? n : endq + 1;
+   }
+   if(ch == '{' || ch == '[')
+   {
+      ushort open_c = ch;
+      ushort close_c = (ch == '{') ? '}' : ']';
+      int depth = 1;
+      int i = pos + 1;
+      while(i < n && depth > 0)
+      {
+         ushort c = StringGetCharacter(json, i);
+         if(c == '"')
+         {
+            int eq = JsonScanStringEnd(json, i);
+            if(eq < 0) return(n);
+            i = eq + 1;
+            continue;
+         }
+         if(c == open_c) depth++;
+         else if(c == close_c) depth--;
+         i++;
+      }
+      return(i);
+   }
+   int i = pos;
+   while(i < n)
+   {
+      ushort c = StringGetCharacter(json, i);
+      if(c == ',' || c == '}' || c == ']' || c == ' ' || c == '\t' || c == '\r' || c == '\n')
+         break;
+      i++;
+   }
+   return(i);
+}
+
+int JsonFindTopLevelValueStart(const string json, const string key)
+{
+   int n = StringLen(json);
+   int pos = JsonSkipWs(json, 0);
+   if(pos >= n || StringGetCharacter(json, pos) != '{') return(-1);
+   pos++;
+   while(pos < n)
+   {
+      pos = JsonSkipWs(json, pos);
+      if(pos >= n || StringGetCharacter(json, pos) == '}') return(-1);
+      if(StringGetCharacter(json, pos) != '"') return(-1);
+      int key_end = JsonScanStringEnd(json, pos);
+      if(key_end < 0) return(-1);
+      string k = StringSubstr(json, pos + 1, key_end - pos - 1);
+      pos = JsonSkipWs(json, key_end + 1);
+      if(pos >= n || StringGetCharacter(json, pos) != ':') return(-1);
+      int val_start = JsonSkipWs(json, pos + 1);
+      if(k == key) return(val_start);
+      pos = JsonSkipWs(json, JsonSkipValue(json, val_start));
+      if(pos < n && StringGetCharacter(json, pos) == ',') pos++;
+      else break;
+   }
+   return(-1);
+}
+
+string JsonUnescape(const string s)
+{
+   string out = "";
+   int n = StringLen(s);
+   for(int i = 0; i < n; i++)
+   {
+      ushort ch = StringGetCharacter(s, i);
+      if(ch == '\\' && i + 1 < n)
+      {
+         ushort nxt = StringGetCharacter(s, i + 1);
+         if(nxt == '"') { out += "\""; i++; continue; }
+         if(nxt == '\\') { out += "\\"; i++; continue; }
+         if(nxt == '/') { out += "/"; i++; continue; }
+         if(nxt == 'n') { out += "\n"; i++; continue; }
+         if(nxt == 'r') { out += "\r"; i++; continue; }
+         if(nxt == 't') { out += "\t"; i++; continue; }
+      }
+      out += ShortToString(ch);
+   }
+   return(out);
+}
+
+string JsonGetObject(const string json, const string key)
+{
+   int val_start = JsonFindTopLevelValueStart(json, key);
+   if(val_start < 0 || StringGetCharacter(json, val_start) != '{') return("");
+   int val_end = JsonSkipValue(json, val_start);
+   return StringSubstr(json, val_start, val_end - val_start);
 }
 
 string JsonGetString(const string json, const string key)
 {
-   string needle = "\"" + key + "\"";
-   int pos = StringFind(json, needle);
-   if(pos < 0) return("");
-   int colon = StringFind(json, ":", pos + StringLen(needle));
-   if(colon < 0) return("");
-   int q1 = StringFind(json, "\"", colon + 1);
-   if(q1 < 0) return("");
-   int q2 = q1 + 1;
-   int n = StringLen(json);
-   while(q2 < n)
-   {
-      ushort ch = StringGetCharacter(json, q2);
-      if(ch == '"' && StringGetCharacter(json, q2 - 1) != '\\')
-         break;
-      q2++;
-   }
-   return StringSubstr(json, q1 + 1, q2 - q1 - 1);
+   int val_start = JsonFindTopLevelValueStart(json, key);
+   if(val_start < 0 || StringGetCharacter(json, val_start) != '"') return("");
+   int q2 = JsonScanStringEnd(json, val_start);
+   if(q2 < 0) return("");
+   return JsonUnescape(StringSubstr(json, val_start + 1, q2 - val_start - 1));
 }
 
 long JsonGetLong(const string json, const string key)
 {
-   string needle = "\"" + key + "\"";
-   int pos = StringFind(json, needle);
-   if(pos < 0) return(0);
-   int colon = StringFind(json, ":", pos + StringLen(needle));
-   if(colon < 0) return(0);
-   string tail = StringSubstr(json, colon + 1, 32);
-   StringTrimLeft(tail);
-   return StringToInteger(tail);
+   int val_start = JsonFindTopLevelValueStart(json, key);
+   if(val_start < 0) return(0);
+   ushort ch = StringGetCharacter(json, val_start);
+   if(ch == 'n' || ch == '"') return(0);
+   int val_end = JsonSkipValue(json, val_start);
+   string tok = StringSubstr(json, val_start, val_end - val_start);
+   return StringToInteger(tok);
 }
 
 bool JsonGetBool(const string json, const string key, const bool default_val)
 {
-   string needle = "\"" + key + "\"";
-   int pos = StringFind(json, needle);
-   if(pos < 0) return(default_val);
-   int colon = StringFind(json, ":", pos + StringLen(needle));
-   if(colon < 0) return(default_val);
-   string tail = StringSubstr(json, colon + 1, 16);
-   StringTrimLeft(tail);
-   if(StringFind(tail, "true") == 0) return(true);
-   if(StringFind(tail, "false") == 0) return(false);
+   int val_start = JsonFindTopLevelValueStart(json, key);
+   if(val_start < 0) return(default_val);
+   int val_end = JsonSkipValue(json, val_start);
+   string tok = StringSubstr(json, val_start, val_end - val_start);
+   if(tok == "true") return(true);
+   if(tok == "false") return(false);
    return(default_val);
 }
 //+------------------------------------------------------------------+

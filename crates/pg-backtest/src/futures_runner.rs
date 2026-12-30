@@ -10,7 +10,6 @@ use pg_strategy::{
     FuturesStrategy, GoldNyPullbackStrategy, NyOrbTrendStrategy, VwapPrevDayFadeStrategy,
 };
 use rust_decimal::Decimal;
-use rust_decimal_macros::dec;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::BacktestError;
@@ -373,16 +372,16 @@ pub fn run_futures_evaluation(
         strategy_id: strategy_id.to_owned(),
         distinct_pairs_tested: datasets.len(),
         in_sample_pf: baseline_metrics.profit_factor,
-        oos_trades: if walk_forward_oos_metrics.is_some() {
-            gate_metrics.total_trades
-        } else {
-            0
-        },
-        oos_pf: gate_metrics.profit_factor,
+        oos_trades: walk_forward_oos_metrics
+            .as_ref()
+            .map_or(0, |m| m.total_trades),
+        oos_pf: walk_forward_oos_metrics
+            .as_ref()
+            .map_or(Decimal::ZERO, |m| m.profit_factor),
         cost_stress_15x_pf: stress_15x_metrics.profit_factor,
         swap_modeled: false,
         max_trailing_dd_pct: gate_metrics.max_trailing_dd_pct,
-        max_portfolio_correlation: dec!(0.30),
+        max_portfolio_correlation: crate::runner::compute_max_pairwise_daily_corr(&base_trades),
         swap_required: false,
         max_dd_cap_pct: LUCID_FUTURES_MAX_DD_CAP_PCT,
         min_instruments: if single_instrument_only { 1 } else { 3 },

@@ -86,14 +86,11 @@ impl Strategy for LondonOrbTrendStrategy {
         if ctx.ltf_bars.len() < self.atr_period + 2 {
             return StrategyDecision::Hold;
         }
-        let htf_src = if ctx.htf_bars.len() >= self.htf_slow_ema {
-            ctx.htf_bars
-        } else {
-            ctx.ltf_bars
-        };
-        if htf_src.len() < self.htf_slow_ema {
+        // Fail closed when HTF history is insufficient (never silently fall back to LTF).
+        if ctx.htf_bars.len() < self.htf_slow_ema {
             return StrategyDecision::Hold;
         }
+        let htf_src = ctx.htf_bars;
         let fast_win = htf_src.len().saturating_sub(self.htf_fast_ema * 4);
         let slow_win = htf_src.len().saturating_sub(self.htf_slow_ema * 4);
         let Some(htf_fast) = ema(&htf_src[fast_win..], self.htf_fast_ema) else {

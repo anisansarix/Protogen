@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -58,15 +58,32 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'ops', label: 'Ops & Brief', pageTitle: 'Ops, Bridge & AI Briefs', icon: Terminal },
 ];
 
+const VALID_COMPLIANCE_STATUSES = new Set<ComplianceStatus>([
+  'safe',
+  'caution_half_risk',
+  'daily_profit_locked',
+  'entry_halted',
+  'emergency_flatten',
+  'breached',
+]);
+
+function safeComplianceStatus(raw: string): ComplianceStatus {
+  return VALID_COMPLIANCE_STATUSES.has(raw as ComplianceStatus)
+    ? (raw as ComplianceStatus)
+    : 'entry_halted';
+}
+
 export function App() {
   const [view, setView] = useState<ViewId>('command');
   const [accounts, setAccounts] = useState(SAMPLE_ACCOUNTS);
   const [selectedAccountId, setSelectedAccountId] = useState(SAMPLE_ACCOUNTS[0]?.id ?? '');
   const [tickets, setTickets] = useState(SAMPLE_TICKETS);
   const [killSwitchOpen, setKillSwitchOpen] = useState(false);
+  const [clearKillSwitchOpen, setClearKillSwitchOpen] = useState(false);
   const [killSwitchActive, setKillSwitchActive] = useState(false);
   const [pendingManualTicket, setPendingManualTicket] = useState<SignalTicketItem | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const latestReqIdRef = useRef(0);
   const [serverHealth, setServerHealth] = useState<ServerHealthSnapshot | null>(null);
   const [auditEvents, setAuditEvents] = useState<LiveAuditEventDto[]>([]);
   const [liveRuns, setLiveRuns] = useState<LiveBacktestRunDto[]>([]);
@@ -78,8 +95,9 @@ export function App() {
 
   const refreshLiveState = useCallback(
     async (signal?: AbortSignal) => {
+      const reqId = ++latestReqIdRef.current;
       const health = await fetchServerHealth(signal);
-      if (signal?.aborted) {
+      if (signal?.aborted || reqId !== latestReqIdRef.current) {
         return;
       }
       setServerHealth(health);
@@ -91,7 +109,7 @@ export function App() {
         fetchAuditLog(40, signal),
         fetchQuantRuns(signal),
       ]);
-      if (signal?.aborted) {
+      if (signal?.aborted || reqId !== latestReqIdRef.current) {
         return;
       }
       if (audit) {
@@ -122,7 +140,7 @@ export function App() {
                   requiredQualifyingDays: comp.required_qualifying_days,
                   minDayProfitUsd: comp.min_day_profit_usd,
                   riskMultiplier: comp.risk_multiplier,
-                  status: comp.status as ComplianceStatus,
+                  status: safeComplianceStatus(comp.status),
                   // Optional Wave 5A Lucid Futures fields
                   ...(comp.drawdown_mode !== undefined ? { drawdownMode: comp.drawdown_mode } : {}),
                   ...(comp.daily_loss_kind !== undefined
@@ -220,27 +238,48 @@ export function App() {
     if (!activeAccount) {
       return;
     }
-    setKillSwitchActive(true);
-    setAccounts((prev) =>
-      prev.map((acc) =>
-        acc.id === activeAccount.id
-          ? { ...acc, status: 'entry_halted', riskMultiplier: '0.00' }
-          : acc,
-      ),
-    );
     void postKillSwitch(activeAccount.id, true, 'Operator engaged kill switch from UI').then(
       (saved) => {
-        setStatusNotice(
-          saved
-            ? `Kill switch engaged for ${activeAccount.name} and persisted to SQLite.`
-            : `Kill switch engaged locally for ${activeAccount.name} (pg-server offline).`,
-        );
-        void refreshLiveState();
+        if (saved) {
+          setKillSwitchActive(true);
+          setAccounts((prev) =>
+            prev.map((acc) =>
+              acc.id === activeAccount.id
+                ? { ...acc, status: 'entry_halted', riskMultiplier: '0.00' }
+                : acc,
+            ),
+          );
+          setStatusNotice(
+            `Kill switch engaged for ${activeAccount.name} and persisted to SQLite.`,
+          );
+          void refreshLiveState();
+        } else if (serverHealth === null) {
+          setKillSwitchActive(true);
+          setAccounts((prev) =>
+            prev.map((acc) =>
+              acc.id === activeAccount.id
+                ? { ...acc, status: 'entry_halted', riskMultiplier: '0.00' }
+                : acc,
+            ),
+          );
+          setStatusNotice(
+            `Kill switch engaged in preview mode for ${activeAccount.name} (pg-server unreachable).`,
+          );
+        } else {
+          setStatusNotice(
+            `ERROR: Failed to persist kill switch for ${activeAccount.name}. Check pg-server logs.`,
+          );
+        }
       },
     );
   }
 
   function handleClearKillSwitch() {
+    setClearKillSwitchOpen(true);
+  }
+
+  function handleConfirmClearKillSwitch() {
+    setClearKillSwitchOpen(false);
     if (!activeAccount) {
       return;
     }
@@ -250,6 +289,10 @@ export function App() {
           setKillSwitchActive(false);
           setStatusNotice(`Kill switch cleared for ${activeAccount.name}.`);
           void refreshLiveState();
+        } else {
+          setStatusNotice(
+            `ERROR: Failed to clear kill switch for ${activeAccount.name}. Remaining halted.`,
+          );
         }
       },
     );
@@ -486,6 +529,16 @@ export function App() {
         destructive
         onConfirm={handleConfirmKillSwitch}
         onCancel={() => setKillSwitchOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={clearKillSwitchOpen}
+        title={`Clear kill switch on ${activeAccount.name}?`}
+        description="Confirm that broker state, daily loss room, and news status are safe before re-enabling new entries."
+        confirmLabel="Clear kill switch"
+        cancelLabel="Keep halted"
+        onConfirm={handleConfirmClearKillSwitch}
+        onCancel={() => setClearKillSwitchOpen(false)}
       />
 
       <ConfirmDialog

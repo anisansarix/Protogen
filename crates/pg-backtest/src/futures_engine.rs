@@ -259,7 +259,7 @@ pub fn run_futures_backtest(
             prev_soft_dll_tripped = false;
         }
 
-        // 3. Worst-case intra-bar SL/TP checks (SL checked BEFORE TP).
+        // 3. Worst-case intra-bar SL/TP checks (SL checked BEFORE TP; Short triggers & exits on Ask = Bid + spread).
         let mut exit_fill: Option<(Decimal, &'static str)> = None;
         if let Some(pos) = active.as_ref() {
             match pos.direction {
@@ -274,11 +274,14 @@ pub fn run_futures_backtest(
                     }
                 }
                 Direction::Short => {
-                    if bar.high >= pos.stop_loss {
-                        let base_fill = bar.open.max(pos.stop_loss);
+                    let ask_open = bar.open + spread;
+                    let ask_high = bar.high + spread;
+                    let ask_low = bar.low + spread;
+                    if ask_high >= pos.stop_loss {
+                        let base_fill = ask_open.max(pos.stop_loss);
                         exit_fill = Some((base_fill + slippage, "stop_loss"));
                     } else if let Some(tp) = pos.take_profit {
-                        if bar.low <= tp {
+                        if ask_low <= tp {
                             exit_fill = Some((tp + slippage, "take_profit"));
                         }
                     }
@@ -353,7 +356,7 @@ pub fn run_futures_backtest(
                 };
                 let fill = match pos.direction {
                     Direction::Long => bar.close - slippage,
-                    Direction::Short => bar.close + slippage,
+                    Direction::Short => bar.close + spread + slippage,
                 };
                 let trade = close_futures_position(
                     pos,
@@ -407,7 +410,7 @@ pub fn run_futures_backtest(
                 if let Some(pos) = active.take() {
                     let fill = match pos.direction {
                         Direction::Long => bar.close - slippage,
-                        Direction::Short => bar.close + slippage,
+                        Direction::Short => bar.close + spread + slippage,
                     };
                     let trade = close_futures_position(
                         pos,
@@ -551,10 +554,16 @@ pub fn run_futures_backtest(
 
     // 6. Mandatory end-of-backtest force-close so open trades are never dropped.
     if let (Some(pos), Some(last_bar)) = (active.take(), series.bars.last()) {
+        let spread = cost_model.spread_price(
+            instrument,
+            u32::try_from(last_bar.spread_points)
+                .ok()
+                .filter(|&s| s > 0),
+        );
         let slippage = cost_model.slippage_price(instrument);
         let fill = match pos.direction {
             Direction::Long => last_bar.close - slippage,
-            Direction::Short => last_bar.close + slippage,
+            Direction::Short => last_bar.close + spread + slippage,
         };
         let exit_time = last_bar.close_time_utc();
         let trade = close_futures_position(

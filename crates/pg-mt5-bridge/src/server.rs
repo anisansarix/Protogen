@@ -3,7 +3,7 @@
 //! Enforces strict loopback binding, bounded frame size, read/write timeouts,
 //! and correlated `request_id` request/response framing.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
 
@@ -106,10 +106,13 @@ impl TcpBridgeSession {
 
     /// Reads one bounded newline-delimited JSON line and decodes it as [`BridgeResponse`].
     pub fn read_response(&mut self) -> Result<BridgeResponse, BridgeError> {
-        let mut line = String::new();
+        let max_read = MAX_FRAME_BYTES + 2;
+        let mut buf = Vec::new();
         let n = self
             .reader
-            .read_line(&mut line)
+            .by_ref()
+            .take((max_read + 1) as u64)
+            .read_until(b'\n', &mut buf)
             .map_err(|err| BridgeError::InvalidFrame {
                 reason: format!("read_line failed: {err}"),
             })?;
@@ -118,13 +121,13 @@ impl TcpBridgeSession {
                 reason: "peer closed TCP connection".to_owned(),
             });
         }
-        if line.len() > MAX_FRAME_BYTES + 2 {
+        if buf.len() > max_read {
             return Err(BridgeError::FrameTooLarge {
-                len: line.len(),
+                len: buf.len(),
                 max: MAX_FRAME_BYTES,
             });
         }
-        decode_frame(line.as_bytes())
+        decode_frame(&buf)
     }
 }
 

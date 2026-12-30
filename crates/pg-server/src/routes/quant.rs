@@ -21,11 +21,10 @@ use pg_strategy::{
     FuturesStrategy, GoldNyPullbackStrategy, NyOrbTrendStrategy, VwapPrevDayFadeStrategy,
 };
 use rust_decimal::Decimal;
-use rust_decimal_macros::dec;
 use serde::Deserialize;
 
 use crate::routes::{err_response, ok_response};
-use crate::state::AppState;
+use crate::state::{resolve_safe_child, validate_safe_id, AppState};
 use crate::store_v2::StoredBacktestRun;
 
 /// Built-in CME futures strategies exposed in Quant Lab alongside FX strategies.
@@ -138,11 +137,22 @@ pub async fn run_evaluation(
     let config_dir = state.config_dir.clone();
     let data_dir = state.data_dir.clone();
     let strategy_id = req.strategy_id.clone();
-    let symbols: Vec<String> = req
-        .symbols
-        .iter()
-        .map(|s| s.trim().to_ascii_uppercase())
-        .collect();
+    let mut symbols: Vec<String> = Vec::new();
+    for raw_sym in &req.symbols {
+        let sym = match validate_safe_id(&raw_sym.to_ascii_uppercase(), "symbol") {
+            Ok(s) => s,
+            Err(err) => return err_response(StatusCode::BAD_REQUEST, err),
+        };
+        if !symbols.contains(&sym) {
+            symbols.push(sym);
+        }
+    }
+    if symbols.is_empty() || symbols.len() > 16 {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            "symbols must contain 1..=16 unique valid entries",
+        );
+    }
     let server_tz = req.server_tz.clone();
     let mc_cfg = req.mc_sims.map(|s| MonteCarloConfig {
         simulations: s.min(5000),
@@ -185,12 +195,13 @@ pub async fn run_evaluation(
 
         tokio::task::spawn_blocking(move || {
             let mut datasets = Vec::with_capacity(symbols.len());
+            let inst_base = config_dir.join("instruments");
             for sym in &symbols {
-                let inst_path = config_dir.join("instruments").join(format!("{sym}.toml"));
+                let inst_path = resolve_safe_child(&inst_base, sym, "toml")?;
                 let instrument =
                     InstrumentConfig::from_toml_file(&inst_path).map_err(|e| e.to_string())?;
-                let ltf_path = raw_dir.join(format!("{sym}_M15.csv"));
-                let htf_path = raw_dir.join(format!("{sym}_H1.csv"));
+                let ltf_path = resolve_safe_child(&raw_dir, &format!("{sym}_M15"), "csv")?;
+                let htf_path = resolve_safe_child(&raw_dir, &format!("{sym}_H1"), "csv")?;
                 let ltf_bars = load_bars_from_csv_file(&ltf_path, sym, Timeframe::M15, &server_tz)
                     .map_err(|e| e.to_string())?;
                 let htf_bars = load_bars_from_csv_file(&htf_path, sym, Timeframe::H1, &server_tz)
@@ -214,7 +225,12 @@ pub async fn run_evaluation(
     };
 
     let now = Utc::now();
-    let run_id = format!("run_{}", now.timestamp_millis());
+    let run_id = format!(
+        "run_{}_{}",
+        now.timestamp_nanos_opt()
+            .unwrap_or_else(|| now.timestamp_millis()),
+        report.strategy_id
+    );
     let run_record = StoredBacktestRun {
         id: run_id.clone(),
         strategy_id: report.strategy_id.clone(),
@@ -274,23 +290,26 @@ fn run_futures_evaluation(
     let mut ending_equity_usd = profile.initial_balance;
     let mut by_symbol = BTreeMap::new();
 
+    let fut_inst_base = config_dir.join("futures");
     for sym in symbols {
-        let inst_path = config_dir.join("futures").join(format!("{sym}.toml"));
+        let inst_path = resolve_safe_child(&fut_inst_base, sym, "toml")?;
         if !inst_path.exists() {
-            return Err(format!(
-                "missing futures instrument config for '{sym}': {}",
-                inst_path.display()
-            ));
+            return Err(format!("missing futures instrument config for '{sym}'"));
         }
         let instrument =
             FuturesInstrumentConfig::from_toml_file(&inst_path).map_err(|e| e.to_string())?;
 
-        let csv_path = futures_dir.join(format!("{sym}.v.0.csv"));
+        let clean_sym = validate_safe_id(sym, "symbol")?;
+        let csv_path = futures_dir.join(format!("{clean_sym}.v.0.csv"));
+        if csv_path.exists() && futures_dir.exists() {
+            let cb = futures_dir.canonicalize().map_err(|e| e.to_string())?;
+            let cc = csv_path.canonicalize().map_err(|e| e.to_string())?;
+            if !cc.starts_with(&cb) {
+                return Err(format!("path escapes futures dir: '{clean_sym}'"));
+            }
+        }
         if !csv_path.exists() {
-            return Err(format!(
-                "missing Databento futures CSV for '{sym}': {}",
-                csv_path.display()
-            ));
+            return Err(format!("missing Databento futures CSV for '{sym}'"));
         }
         let m1_series = load_databento_ohlcv_1m(&csv_path, sym).map_err(|e| e.to_string())?;
         let ltf_series = m1_series
@@ -383,11 +402,11 @@ fn run_futures_evaluation(
         distinct_pairs_tested: symbols.len(),
         in_sample_pf: baseline_metrics.profit_factor,
         oos_trades: 0,
-        oos_pf: baseline_metrics.profit_factor,
+        oos_pf: Decimal::ZERO,
         cost_stress_15x_pf: stress_15x_metrics.profit_factor,
         swap_modeled: false,
         max_trailing_dd_pct: baseline_metrics.max_trailing_dd_pct,
-        max_portfolio_correlation: dec!(0.30),
+        max_portfolio_correlation: pg_backtest::compute_max_pairwise_daily_corr(&base_trades),
         swap_required: false,
         max_dd_cap_pct: LUCID_FUTURES_MAX_DD_CAP_PCT,
         min_instruments: if single_instrument_only { 1 } else { 3 },

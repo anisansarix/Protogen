@@ -172,14 +172,24 @@ export function LucidComplianceCards({ account }: LucidComplianceCardsProps) {
             />
             <span
               className="absolute inset-y-0 w-0.5 bg-[var(--caution-fg)]"
-              style={{ left: '50%' }}
-              title="Entry halt buffer (1.20%)"
+              style={{
+                left: `${gaugeWidthPct(
+                  String(Number(account.sodEquity) * Number(account.dailyLossEntryHaltPct)),
+                  activeDll,
+                )}%`,
+              }}
+              title={`Entry halt buffer (${formatPctFromFraction(account.dailyLossEntryHaltPct, 2)})`}
               aria-hidden="true"
             />
             <span
               className="absolute inset-y-0 w-0.5 bg-[var(--halt-fg)]"
-              style={{ left: '75%' }}
-              title="Force flatten buffer (1.80%)"
+              style={{
+                left: `${gaugeWidthPct(
+                  String(Number(account.sodEquity) * Number(account.dailyLossFlattenPct)),
+                  activeDll,
+                )}%`,
+              }}
+              title={`Force flatten buffer (${formatPctFromFraction(account.dailyLossFlattenPct, 2)})`}
               aria-hidden="true"
             />
           </div>

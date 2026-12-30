@@ -273,10 +273,26 @@ impl ExecutionPort for Nt8ExecutionAdapter {
         let pos_id = resp
             .data
             .as_ref()
-            .and_then(|d| d.get("position_id"))
+            .and_then(|d| d.get("order_id").or_else(|| d.get("position_id")))
             .and_then(serde_json::Value::as_str)
+            .filter(|s| !s.trim().is_empty())
             .map(str::to_owned)
-            .unwrap_or_else(|| req.oco_group);
+            .ok_or_else(|| "NT8 submit_entry_bracket response missing 'order_id'".to_owned())?;
+        self.cached_positions.push(Nt8Position {
+            position_id: pos_id.clone(),
+            symbol: req.symbol,
+            correlation_group: ticket.correlation_group,
+            direction: req.direction,
+            quantity,
+            open_price: ticket.entry_price,
+            stop_loss: ticket.stop_loss,
+            take_profit: ticket.take_profit,
+            signal_tag: req.signal_tag,
+            micro_equivalent_count: quantity,
+            manual: false,
+            unrealized_pnl_usd: Decimal::ZERO,
+            opened_at_utc: ticket.created_at_utc,
+        });
         Ok(pos_id)
     }
 

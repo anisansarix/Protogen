@@ -210,6 +210,8 @@ pub struct AccountOrchestrator {
     pub reconciled: bool,
     /// Operator kill switch halting new entries immediately.
     pub kill_switch_active: bool,
+    /// True when the latest in-memory compliance state failed to persist and must be retried.
+    pub compliance_dirty: bool,
     /// Non-emergency strategy exits deferred until `min_exit_hold_seconds` elapses.
     pub deferred_exits: Vec<DeferredExit>,
     /// Active single-strategy owner per uppercase futures contract symbol (netting invariant).
@@ -245,6 +247,7 @@ impl AccountOrchestrator {
             compliance_state,
             reconciled: false,
             kill_switch_active: false,
+            compliance_dirty: false,
             deferred_exits: Vec::new(),
             strategy_owners: BTreeMap::new(),
         })
@@ -293,10 +296,32 @@ impl AccountOrchestrator {
         Ok(())
     }
 
+    fn persist_compliance_best_effort<S: StateStore>(
+        &mut self,
+        prev_state: &AccountComplianceState,
+        store: &mut S,
+    ) -> (bool, Option<String>) {
+        let needs_save = self.compliance_dirty || self.compliance_state != *prev_state;
+        if !needs_save {
+            return (false, None);
+        }
+        match store.save_compliance_state(&self.compliance_state) {
+            Ok(()) => {
+                self.compliance_dirty = false;
+                (true, None)
+            }
+            Err(err) => {
+                self.compliance_dirty = true;
+                (false, Some(err))
+            }
+        }
+    }
+
     /// Wall-clock timer step enforcing mandatory `16:40 ET` auto-flat, soft-DLL / emergency
     /// flatten, and any matured deferred non-emergency exits — even with zero bar closes.
     ///
-    /// Never gated on `reconciled` or `kill_switch_active` so protective exits always fire.
+    /// Never gated on `reconciled`, `kill_switch_active`, or DB write success so protective
+    /// exits always fire (Invariant #6).
     pub fn on_timer_tick<S: StateStore>(
         &mut self,
         now_utc: DateTime<Utc>,
@@ -316,11 +341,8 @@ impl AccountOrchestrator {
             None,
             &news_status,
         )?;
-        if self.compliance_state != prev_state {
-            store
-                .save_compliance_state(&self.compliance_state)
-                .map_err(EngineError::Persistence)?;
-        }
+        // Never abort before evaluating protective exits on a persistence error.
+        let _ = self.persist_compliance_best_effort(&prev_state, store);
 
         // Priority 1: Emergency flatten (16:40 ET, soft-DLL, breach) NEVER waits for min-hold.
         if compliance.should_emergency_flatten {
@@ -379,9 +401,13 @@ impl AccountOrchestrator {
         )?;
         let changed = self.compliance_state != prev_state;
         if changed {
-            store
-                .save_compliance_state(&self.compliance_state)
-                .map_err(EngineError::Persistence)?;
+            if let Err(err) = store.save_compliance_state(&self.compliance_state) {
+                // Roll back so a retry of this fill never double-counts PnL.
+                self.compliance_state = prev_state;
+                self.compliance_dirty = true;
+                return Err(EngineError::Persistence(err));
+            }
+            self.compliance_dirty = false;
         }
         Ok(changed)
     }
@@ -459,14 +485,11 @@ impl AccountOrchestrator {
             None,
             input.news_status,
         )?;
-        let state_persisted = self.compliance_state != prev_state;
-        if state_persisted {
-            store
-                .save_compliance_state(&self.compliance_state)
-                .map_err(EngineError::Persistence)?;
-        }
+        let (state_persisted, persist_err) =
+            self.persist_compliance_best_effort(&prev_state, store);
 
-        // Priority 1: Emergency flatten (16:40 ET / soft-DLL / breach) overrides everything.
+        // Priority 1: Emergency flatten (16:40 ET / soft-DLL / breach) overrides everything,
+        // including persistence errors.
         if compliance.should_emergency_flatten {
             self.deferred_exits.clear();
             let reason = if compliance.block_reasons.is_empty() {
@@ -474,9 +497,13 @@ impl AccountOrchestrator {
             } else {
                 compliance.block_reasons.join("; ")
             };
+            let mut notes = compliance.block_reasons.clone();
+            if let Some(err) = persist_err {
+                notes.push(format!("persistence error (exit still emitted): {err}"));
+            }
             return Ok(BarStepOutcome {
                 order_action: EngineOrderAction::EmergencyFlattenAll { reason },
-                notes: compliance.block_reasons.clone(),
+                notes,
                 compliance,
                 state_persisted,
             });
@@ -492,6 +519,11 @@ impl AccountOrchestrator {
         let magic = magic_number(&self.account_id, strategy.id(), &input.instrument.symbol);
 
         let mut notes = Vec::new();
+        if let Some(err) = &persist_err {
+            notes.push(format!(
+                "persistence error (entries blocked fail-closed): {err}"
+            ));
+        }
         let order_action = match strat_decision {
             StrategyDecision::Hold => EngineOrderAction::None,
             StrategyDecision::Exit(reason) => {
@@ -539,11 +571,16 @@ impl AccountOrchestrator {
                 }
             }
             StrategyDecision::TrailStopLoss { new_stop_loss } => {
-                let (direction, current_sl) = match input.managed_position {
-                    Some(pos) => (pos.direction, pos.stop_loss),
-                    None => (Direction::Long, Decimal::ZERO),
+                let Some(pos) = input.managed_position else {
+                    notes.push("trail_stop_loss ignored: no open managed position".to_owned());
+                    return Ok(BarStepOutcome {
+                        compliance,
+                        order_action: EngineOrderAction::None,
+                        state_persisted,
+                        notes,
+                    });
                 };
-                validate_favorable_sltp_ratchet(direction, current_sl, new_stop_loss)?;
+                validate_favorable_sltp_ratchet(pos.direction, pos.stop_loss, new_stop_loss)?;
                 EngineOrderAction::ModifyStopLoss {
                     symbol: input.instrument.symbol.clone(),
                     magic_number: magic,
@@ -553,6 +590,9 @@ impl AccountOrchestrator {
             StrategyDecision::Enter(intent) => {
                 if self.kill_switch_active {
                     notes.push("kill switch active: new entry blocked".to_owned());
+                    EngineOrderAction::None
+                } else if persist_err.is_some() {
+                    notes.push("persistence error: new entry blocked fail-closed".to_owned());
                     EngineOrderAction::None
                 } else if let Err(owner_err) = self.check_futures_contract_owner(
                     &input.instrument.symbol,
@@ -703,21 +743,21 @@ impl AccountOrchestrator {
             input.news_status,
         )?;
 
-        // Change-only atomic persistence.
-        let state_persisted = self.compliance_state != prev_state;
-        if state_persisted {
-            store
-                .save_compliance_state(&self.compliance_state)
-                .map_err(EngineError::Persistence)?;
-        }
+        // Change-only atomic persistence (never blocks emergency or normal exits).
+        let (state_persisted, persist_err) =
+            self.persist_compliance_best_effort(&prev_state, store);
 
-        // Priority 1: Emergency flatten overrides everything.
+        // Priority 1: Emergency flatten overrides everything, including persistence errors.
         if compliance.should_emergency_flatten {
+            let mut notes = compliance.block_reasons.clone();
+            if let Some(err) = persist_err {
+                notes.push(format!("persistence error (exit still emitted): {err}"));
+            }
             return Ok(BarStepOutcome {
                 order_action: EngineOrderAction::EmergencyFlattenAll {
                     reason: "compliance emergency flatten threshold reached".to_owned(),
                 },
-                notes: compliance.block_reasons.clone(),
+                notes,
                 compliance,
                 state_persisted,
             });
@@ -733,6 +773,11 @@ impl AccountOrchestrator {
         let magic = magic_number(&self.account_id, strategy.id(), &input.instrument.symbol);
 
         let mut notes = Vec::new();
+        if let Some(err) = &persist_err {
+            notes.push(format!(
+                "persistence error (entries blocked fail-closed): {err}"
+            ));
+        }
         let order_action = match strat_decision {
             StrategyDecision::Hold => EngineOrderAction::None,
             StrategyDecision::Exit(reason) => {
@@ -748,11 +793,16 @@ impl AccountOrchestrator {
                 }
             }
             StrategyDecision::TrailStopLoss { new_stop_loss } => {
-                let (direction, current_sl) = match input.managed_position {
-                    Some(pos) => (pos.direction, pos.stop_loss),
-                    None => (Direction::Long, Decimal::ZERO),
+                let Some(pos) = input.managed_position else {
+                    notes.push("trail_stop_loss ignored: no open managed position".to_owned());
+                    return Ok(BarStepOutcome {
+                        compliance,
+                        order_action: EngineOrderAction::None,
+                        state_persisted,
+                        notes,
+                    });
                 };
-                validate_favorable_sltp_ratchet(direction, current_sl, new_stop_loss)?;
+                validate_favorable_sltp_ratchet(pos.direction, pos.stop_loss, new_stop_loss)?;
                 EngineOrderAction::ModifyStopLoss {
                     symbol: input.instrument.symbol.clone(),
                     magic_number: magic,
@@ -762,6 +812,9 @@ impl AccountOrchestrator {
             StrategyDecision::Enter(intent) => {
                 if self.kill_switch_active {
                     notes.push("kill switch active: new entry blocked".to_owned());
+                    EngineOrderAction::None
+                } else if persist_err.is_some() {
+                    notes.push("persistence error: new entry blocked fail-closed".to_owned());
                     EngineOrderAction::None
                 } else {
                     let out = RiskGuard::evaluate_entry(&RiskGuardContext {
@@ -1023,5 +1076,145 @@ mod tests {
             out_exit.order_action,
             EngineOrderAction::ClosePosition { .. }
         ));
+    }
+
+    struct FailingSaveStore {
+        inner: InMemoryStateStore,
+        fail_saves: bool,
+    }
+    impl StateStore for FailingSaveStore {
+        fn load_compliance_state(
+            &self,
+            account_id: &str,
+        ) -> Result<Option<AccountComplianceState>, String> {
+            self.inner.load_compliance_state(account_id)
+        }
+        fn save_compliance_state(&mut self, state: &AccountComplianceState) -> Result<(), String> {
+            if self.fail_saves {
+                return Err("SQLITE_BUSY simulated".to_owned());
+            }
+            self.inner.save_compliance_state(state)
+        }
+        fn append_audit(&mut self, event: AuditEvent) -> Result<(), String> {
+            self.inner.append_audit(event)
+        }
+    }
+
+    #[test]
+    fn db_error_blocks_entries_but_never_emergency_or_normal_exits() {
+        let now = Utc.with_ymd_and_hms(2026, 6, 15, 9, 0, 0).unwrap();
+        let mut store = FailingSaveStore {
+            inner: InMemoryStateStore::new(),
+            fail_saves: false,
+        };
+        let mut orch = AccountOrchestrator::bootstrap("fp1", load_fp(), &mut store, now).unwrap();
+        orch.apply_reconciliation(
+            &ReconciliationReport {
+                managed_positions: vec![],
+                manual_positions: vec![],
+                unprotected_tickets: vec![],
+                net_realized_deal_pnl: Decimal::ZERO,
+                total_commission: Decimal::ZERO,
+                total_swap: Decimal::ZERO,
+                safe_to_resume_entries: true,
+            },
+            &mut store,
+            now,
+        )
+        .unwrap();
+
+        // Fail saves and move equity below daily flatten threshold ($25,000 * 2.6% = $650 loss).
+        store.fail_saves = true;
+        let timer_actions = orch
+            .on_timer_tick(now, dec!(25000), dec!(24300), &[], &mut store)
+            .unwrap();
+        assert!(matches!(
+            timer_actions.as_slice(),
+            [EngineOrderAction::EmergencyFlattenAll { .. }]
+        ));
+        assert!(orch.compliance_dirty);
+
+        let inst = load_eurusd();
+        let spec = LiveSymbolSpec {
+            symbol: "EURUSD".to_owned(),
+            tick_size: dec!(0.00001),
+            tick_value: dec!(1.00),
+            contract_size: dec!(100000),
+            volume_min: dec!(0.01),
+            volume_max: dec!(100.00),
+            volume_step: dec!(0.01),
+            stops_level_points: 20,
+            digits: 5,
+            bid: dec!(1.08500),
+            ask: dec!(1.08504),
+            updated_at_utc: now,
+        };
+        let bars = vec![UtcBar::new(
+            "EURUSD".to_owned(),
+            Timeframe::M15,
+            now,
+            dec!(1.0850),
+            dec!(1.0860),
+            dec!(1.0840),
+            dec!(1.0850),
+            100,
+            4,
+        )];
+        let cal = NewsCalendarStatus::Fresh {
+            events: vec![],
+            updated_at_utc: now,
+        };
+        let mut inp = mk_input(now, &inst, &spec, &bars, &cal);
+        inp.current_equity = dec!(25050);
+
+        // Normal entry must be blocked fail-closed while save fails.
+        let mut enter = ForceEnterStrategy;
+        let out_enter = orch.on_closed_bar(&inp, &mut enter, &mut store).unwrap();
+        assert_eq!(out_enter.order_action, EngineOrderAction::None);
+        assert!(out_enter
+            .notes
+            .iter()
+            .any(|n| n.contains("persistence error")));
+
+        // Normal exit must still fire.
+        let mut exit = ForceExitStrategy;
+        let out_exit = orch.on_closed_bar(&inp, &mut exit, &mut store).unwrap();
+        assert!(matches!(
+            out_exit.order_action,
+            EngineOrderAction::ClosePosition { .. }
+        ));
+
+        // Once DB recovers, dirty flag retries save and clears.
+        store.fail_saves = false;
+        let _ = orch.on_closed_bar(&inp, &mut exit, &mut store).unwrap();
+        assert!(!orch.compliance_dirty);
+    }
+
+    #[test]
+    fn on_fill_rolls_back_state_when_persistence_fails() {
+        let now = Utc.with_ymd_and_hms(2026, 6, 15, 14, 0, 0).unwrap();
+        let mut store = FailingSaveStore {
+            inner: InMemoryStateStore::new(),
+            fail_saves: false,
+        };
+        let mut orch = AccountOrchestrator::bootstrap("fp1", load_fp(), &mut store, now).unwrap();
+        let before = orch.compliance_state.clone();
+        store.fail_saves = true;
+        let fill = PortBrokerFill {
+            fill_id: "d1".to_owned(),
+            symbol: "EURUSD".to_owned(),
+            tag: "s1".to_owned(),
+            direction: Direction::Long,
+            quantity: dec!(1.00),
+            price: dec!(1.08500),
+            gross_pnl_usd: dec!(100.00),
+            commission_usd: dec!(-5.00),
+            fees_usd: dec!(0.00),
+            hold_duration_secs: 60,
+            closed_at_utc: now,
+        };
+        assert!(orch.on_fill(&fill, &mut store).is_err());
+        assert_eq!(orch.compliance_state, before);
+        assert!(orch.compliance_dirty);
     }
 }

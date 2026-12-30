@@ -205,14 +205,11 @@ impl FuturesStrategy for GoldNyPullbackStrategy {
         }
 
         let closed_htf = closed_bars_prefix(ctx.htf_bars, ctx.now_utc);
-        let bias_src = if closed_htf.len() >= self.htf_slow_ema {
-            closed_htf
-        } else {
-            closed_ltf
-        };
-        if bias_src.len() < self.htf_slow_ema {
+        // Fail closed when HTF history is insufficient (never silently fall back to LTF).
+        if closed_htf.len() < self.htf_slow_ema {
             return StrategyDecision::Hold;
         }
+        let bias_src = closed_htf;
 
         let htf_fast_win = bias_src.len().saturating_sub(self.htf_fast_ema * 8);
         let htf_slow_win = bias_src.len().saturating_sub(self.htf_slow_ema * 8);
