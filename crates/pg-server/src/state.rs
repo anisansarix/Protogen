@@ -98,10 +98,11 @@ impl AppState {
         PropFirmProfile::from_toml_file(&path).map_err(|err| err.to_string())
     }
 
-    /// Path to `config/news/calendar.json`.
+    /// Runtime path for news calendar snapshots (`data/news_calendar.json`),
+    /// kept outside tracked `config/news/calendar.json`.
     #[must_use]
     pub fn news_calendar_path(&self) -> PathBuf {
-        self.config_dir.join("news").join("calendar.json")
+        self.data_dir.join("news_calendar.json")
     }
 
     /// Explicitly seeds an account and initializes its qualifying-day threshold and

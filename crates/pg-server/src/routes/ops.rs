@@ -118,7 +118,7 @@ pub async fn put_news(
         }
     }
     let now = Utc::now();
-    // Write SQLite transaction FIRST so constraint failures never leave calendar.json diverged.
+    // Write SQLite transaction FIRST so constraint failures never leave news_calendar.json diverged.
     {
         let Ok(mut store) = state.store.lock() else {
             return err_response(StatusCode::INTERNAL_SERVER_ERROR, "store lock poisoned");
