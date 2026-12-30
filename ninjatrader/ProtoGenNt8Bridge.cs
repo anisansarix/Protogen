@@ -470,7 +470,10 @@ namespace NinjaTrader.NinjaScript.AddOns
             bool isSim = IsSimulationAccount(target);
             if (effectiveRequireSim && !isSim)
             {
-                SendResponse(requestId, false, null, "SIM interlock active: account '" + target.Name + "' is not a simulation account");
+                string diagConn = target.Connection != null && target.Connection.Options != null
+                    ? target.Connection.Options.Name + " (provider=" + target.Connection.Options.Provider + ")"
+                    : "none";
+                SendResponse(requestId, false, null, "SIM interlock active: account '" + target.Name + "' is not a simulation account [connection=" + diagConn + "]");
                 return;
             }
 
@@ -1386,7 +1389,14 @@ namespace NinjaTrader.NinjaScript.AddOns
                 return false;
             }
             Provider p = account.Connection.Options.Provider;
-            return p == Provider.Simulator || p == Provider.Playback;
+            if (p == Provider.Simulator || p == Provider.Playback)
+            {
+                return true;
+            }
+            // NinjaTrader 8's built-in local "Simulation" connection may report a non-Simulator
+            // Provider enum value depending on version/feed; restrict fallback strictly to Sim101.
+            return string.Equals(account.Name, "Sim101", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(account.Connection.Options.Name, "Simulation", StringComparison.OrdinalIgnoreCase);
         }
 
         private static void ValidateExplicitContractSymbol(string symbol)

@@ -105,7 +105,7 @@ Unsolicited stream events omit `request_id` and carry `"kind": "event"`:
 ## 5. Safety & Failure Semantics
 
 - **Loopback-only binding:** Both Rust (`verify_loopback_host`) and C# (`IPAddress.Loopback` + `IPAddress.IsLoopback` peer check) reject any host other than `127.0.0.1`.
-- **SIM interlock by default:** `HandshakePolicy::default()` and `ProtoGenNt8Bridge.cs` both default to `require_sim = true`. `IsSimulationAccount` allows only `Sim*`/`Playback*` account names or `Provider.Simulator`/`Provider.Playback`.
+- **SIM interlock by default:** `HandshakePolicy::default()` and `ProtoGenNt8Bridge.cs` both default to `require_sim = true`. `IsSimulationAccount` allows only `Provider.Simulator`/`Provider.Playback`, or strictly `Sim101` on NT8's built-in `"Simulation"` connection.
 - **Idempotency:** `submit_entry_bracket` tracks `idempotency_key` in the AddOn so network retries cannot double-open positions.
 - **Partial-fill-safe OCO brackets:** The protective OCO Stop-Loss (and optional Take-Profit) is submitted/resized on `OnAccountExecutionUpdate` using the entry order's exact `ord.Filled` quantity to prevent orphaned oversized brackets.
 - **Fail-closed reconciliation & disconnect:** Any disconnect, unprotected position (managed **or** manual), anti-hedging violation, or DB error sets `reconciled = false` and blocks **new entries** immediately (never exits).
@@ -116,22 +116,21 @@ Unsolicited stream events omit `request_id` and carry `"kind": "event"`:
 
 ## 6. Installation & Setup (NinjaTrader 8)
 
-1. Copy the AddOn source file into NinjaTrader 8's custom AddOns folder:
+1. Run the OneDrive-safe setup script (copies `ProtoGenNt8Bridge.cs` to `[Environment]::GetFolderPath('MyDocuments')\NinjaTrader 8\bin\Custom\AddOns\`, verifies SHA-256, and syncs `PROTOGEN_BRIDGE_TOKEN` from `data\.protogen_bridge_token` into your Windows User environment):
    ```powershell
-   Copy-Item `
-     d:\Trading\Protogen\ninjatrader\ProtoGenNt8Bridge.cs `
-     "$env:USERPROFILE\Documents\NinjaTrader 8\bin\Custom\AddOns\ProtoGenNt8Bridge.cs"
+   .\scripts\setup_nt8_bridge.ps1 -LaunchNt8
    ```
+   *(If you prefer manual setup, always use `[Environment]::GetFolderPath('MyDocuments')` instead of `$env:USERPROFILE\Documents`, because Windows 11 often redirects Documents to OneDrive.)*
 2. *(Optional)* Override the listening port before starting NinjaTrader 8 (defaults to `5559`):
    ```powershell
    $env:PROTOGEN_NT8_PORT = "5559"
    ```
-3. Open **NinjaTrader 8 → Tools → NinjaScript Editor**, press **`F5`** to compile, and confirm **0 errors**.
+3. Open **NinjaTrader 8 → New → NinjaScript Editor**, press **`F5`** to compile, and confirm **0 errors**.
 4. In NT8's Output window, confirm:
    ```text
    ProtoGenNt8Bridge listening on 127.0.0.1:5559
    ```
-5. Connect your **`Sim101`** (or Playback) account in NT8 Control Center before starting `pg-server`.
+5. Connect your **`Sim101`** (or Playback) account in NT8 Control Center before starting `pg-server`. Make sure `--contracts` uses active front-month tickers (not expired months).
 
 ---
 
@@ -187,7 +186,8 @@ Unsolicited stream events omit `request_id` and carry `"kind": "event"`:
 | Symptom | Likely Cause | Fix |
 | :--- | :--- | :--- |
 | `connection refused` on `127.0.0.1:5559` | NT8 AddOn not compiled/active or port mismatch | Check NT8 Output window for `ProtoGenNt8Bridge listening on 127.0.0.1:<port>`; ensure `PROTOGEN_NT8_PORT` matches `--nt8-port` |
-| `SIM interlock active: account '...' is not a simulation account` | `--nt8-account` points to a non-SIM/non-Playback account while `require_sim = true` | Bind `Sim101` (or Playback) for Phase D testing. Never pass `--allow-live-account` without explicit human approval |
+| `NT8 bridge authentication token missing or invalid` | Stale pre-T6 AddOn copy (often due to OneDrive Documents redirection), or NT8 started before `PROTOGEN_BRIDGE_TOKEN` was set | Run `.\scripts\setup_nt8_bridge.ps1 -LaunchNt8` and press `F5` in NinjaScript Editor |
+| `SIM interlock active: account '...' is not a simulation account` | `--nt8-account` points to a non-SIM/non-Playback account while `require_sim = true` (check the `[connection=... (provider=...)]` diagnostic) | Bind `Sim101` on the `Simulation` connection (or Playback) for Phase D testing. Never pass `--allow-live-account` without explicit human approval |
 | `NT8 account not found: Sim101` | Exact-case account name mismatch or connection not enabled | Verify account name in NT8 Control Center → Accounts (case-sensitive match) |
 | `NT8 instrument not found: MESM26 (MES 06-26)` | Contract expired, misspelled, or bare root passed | Pass an active explicit contract ticker (`MESM26`, `MGCM26`, `MNQZ26`) and ensure the contract database is updated in NT8 |
 | `safe_to_resume_entries = false` after reconnect | Open position (managed or manual) has no broker-side SL, or opposing positions exist in the same `correlation_group` | Add a broker-side Stop-Loss to every open position (or flatten opposing positions) in NT8, then reconnect/reconcile |
