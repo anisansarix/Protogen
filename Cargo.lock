@@ -845,6 +845,7 @@ dependencies = [
  "pg-engine",
  "pg-mcp",
  "pg-mt5-bridge",
+ "pg-nt8-bridge",
  "pg-risk",
  "pg-strategy",
  "rusqlite",
