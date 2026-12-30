@@ -43,3 +43,18 @@ max_risk_per_trade_pct = "0.0035"
 max_currency_exposure_pct = "0.0060"
 max_total_open_risk_pct = "0.0100"
 max_open_positions = 3
+
+# Weekend flat guard (conservative Friday cutoff — owner must verify exact cutoff time,
+# news-holding rule, consistency %, profitable-day rule, and risk limits on the
+# FundingPips dashboard before deploying real capital).
+# 15:00 America/New_York catches both EDT (16:00 EDT / 20:00 UTC) and EST (15:00 EST / 20:00 UTC)
+# H4 bar closes before the Friday 17:00 ET FX close and early holiday closes.
+[session_flat_window]
+timezone = "America/New_York"
+entry_halt_local = "14:30"
+force_flat_local = "15:00"
+firm_cutoff_local = "16:55"
+reopen_local = "18:00"
+reopen_weekday_start = "Sun"
+cutoff_weekday_end = "Fri"
+weekend_only = true

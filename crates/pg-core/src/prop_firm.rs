@@ -134,6 +134,10 @@ pub struct SessionFlatWindow {
     pub reopen_weekday_start: String,
     /// Weekly final trading weekday abbreviation (e.g., `"Fri"`).
     pub cutoff_weekday_end: String,
+    /// When `true`, enforces the entry-halt and force-flat cutoff only on Fridays before
+    /// the weekend close (FX/metals swing profiles such as FundingPips Zero).
+    #[serde(default)]
+    pub weekend_only: bool,
 }
 
 /// Anti-microscalping profit-share guard (bans `>50%` of profits from `<=5s` trades).

@@ -190,6 +190,9 @@ pub fn is_in_flat_window(utc_now: DateTime<Utc>, win: &SessionFlatWindow) -> (bo
     if wd == Weekday::Sun {
         return (false, false);
     }
+    if win.weekend_only && wd != Weekday::Fri {
+        return (false, false);
+    }
     if (halt_mins..force_mins).contains(&mins) {
         return (true, false);
     }
@@ -202,7 +205,8 @@ pub fn is_in_flat_window(utc_now: DateTime<Utc>, win: &SessionFlatWindow) -> (bo
     (false, false)
 }
 
-/// Returns seconds remaining until the next `firm_cutoff_local` on a trading day (`Mon..=Fri`).
+/// Returns seconds remaining until the next `firm_cutoff_local` on a trading day (`Mon..=Fri`,
+/// or strictly Friday when `win.weekend_only == true`).
 ///
 /// Returns `Some(0)` when already between `firm_cutoff_local` and the daily session close.
 /// Returns `None` if `win.timezone` or `win.firm_cutoff_local` fails to parse.
@@ -219,21 +223,31 @@ pub fn seconds_until_cutoff(utc_now: DateTime<Utc>, win: &SessionFlatWindow) -> 
     let local = utc_now.with_timezone(&tz);
     let mins = local.hour() * 60 + local.minute();
     let wd = local.weekday();
-    let is_weekday = matches!(
-        wd,
-        Weekday::Mon | Weekday::Tue | Weekday::Wed | Weekday::Thu | Weekday::Fri
-    );
+    let is_cutoff_day = if win.weekend_only {
+        wd == Weekday::Fri
+    } else {
+        matches!(
+            wd,
+            Weekday::Mon | Weekday::Tue | Weekday::Wed | Weekday::Thu | Weekday::Fri
+        )
+    };
 
-    if is_weekday && (cutoff_mins..close_mins).contains(&mins) {
+    if is_cutoff_day && (cutoff_mins..close_mins).contains(&mins) {
         return Some(0);
     }
 
     let mut target_date = local.date_naive();
-    if is_weekday && mins >= close_mins {
+    if is_cutoff_day && mins >= close_mins {
         target_date = target_date.succ_opt()?;
     }
-    while matches!(target_date.weekday(), Weekday::Sat | Weekday::Sun) {
-        target_date = target_date.succ_opt()?;
+    if win.weekend_only {
+        while target_date.weekday() != Weekday::Fri {
+            target_date = target_date.succ_opt()?;
+        }
+    } else {
+        while matches!(target_date.weekday(), Weekday::Sat | Weekday::Sun) {
+            target_date = target_date.succ_opt()?;
+        }
     }
 
     let naive_cutoff = target_date.and_hms_opt(ch, cm, 0)?;
@@ -338,6 +352,7 @@ mod tests {
             reopen_local: "18:00".to_owned(),
             reopen_weekday_start: "Sun".to_owned(),
             cutoff_weekday_end: "Fri".to_owned(),
+            weekend_only: false,
         }
     }
 
