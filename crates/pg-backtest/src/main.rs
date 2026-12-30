@@ -26,7 +26,9 @@ use pg_backtest::{
     LoadedSymbolData, MonteCarloConfig, StrategyEvaluationReport, WalkForwardConfig,
 };
 use pg_core::{FuturesInstrumentConfig, InstrumentConfig, ProgramType, PropFirmProfile};
-use pg_data::{load_bars_from_csv_file, load_databento_ohlcv_1m, resample_h1_to_h4, Timeframe};
+use pg_data::{
+    load_bars_from_csv_file, load_databento_ohlcv_1m, resample_h1_to_h4_closed, Timeframe,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RunMode {
@@ -491,7 +493,11 @@ fn load_fx_symbol_dataset(
                 ltf_path.display()
             )),
         };
-        resample_h1_to_h4(&h1)
+        let eval_now = h1
+            .last()
+            .map(|b| b.open_time_utc + chrono::Duration::seconds(b.timeframe.duration_seconds()))
+            .unwrap_or_else(chrono::Utc::now);
+        resample_h1_to_h4_closed(&h1, eval_now)
     } else {
         match load_bars_from_csv_file(ltf_path, symbol, primary_tf, server_tz) {
             Ok(b) => b,

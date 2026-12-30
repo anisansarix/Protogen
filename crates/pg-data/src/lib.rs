@@ -22,7 +22,8 @@ pub use databento::{
 };
 pub use error::DataError;
 pub use resample::{
-    resample_bars, resample_h1_to_h4, resample_m1_to_h1, resample_m1_to_m15, resample_m1_to_m5,
+    resample_bars, resample_bars_closed, resample_h1_to_h4, resample_h1_to_h4_closed,
+    resample_m1_to_h1, resample_m1_to_m15, resample_m1_to_m5,
 };
 pub use spread::{SpreadStats, SpreadTracker};
 pub use store::{parquet_partition_path, BarStore, InMemoryBarStore};

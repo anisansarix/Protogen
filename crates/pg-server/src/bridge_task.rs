@@ -18,7 +18,7 @@ use chrono::{DateTime, Utc};
 use pg_backtest::build_builtin_strategy;
 use pg_compliance::DEFAULT_MAX_NEWS_AGE_HOURS;
 use pg_core::{Direction, InstrumentConfig, OpenPosition};
-use pg_data::{resample_h1_to_h4, Timeframe, UtcBar};
+use pg_data::{resample_h1_to_h4_closed, Timeframe, UtcBar};
 use pg_engine::{
     mt5_position_to_port_position, BarStepInput, EngineOrderAction, LiveRuntime, PortBrokerFill,
     RuntimeConfig, StateStore,
@@ -145,12 +145,23 @@ pub fn run_mt5_session(
         LiveRuntime::bootstrap(rt_cfg, profile, &mut *store, now).map_err(|e| e.to_string())?
     };
 
+    let primary_tf = match cfg.timeframe.to_ascii_uppercase().as_str() {
+        "H4" => Timeframe::H4,
+        "M15" => Timeframe::M15,
+        _ => Timeframe::H1,
+    };
+    let fetch_bar_count: u32 = if primary_tf == Timeframe::H4 {
+        1200
+    } else {
+        300
+    };
+
     let report = {
         let mut store = state
             .store
             .lock()
             .map_err(|_| "store lock poisoned".to_owned())?;
-        rt.connect_and_reconcile(client, &mut *store, now, 300)
+        rt.connect_and_reconcile(client, &mut *store, now, fetch_bar_count)
             .map_err(|e| e.to_string())?
     };
     eprintln!(
@@ -189,18 +200,24 @@ pub fn run_mt5_session(
         if let Some(strat) = build_builtin_strategy(&cfg.strategy_id) {
             strategies.insert(sym_up.clone(), strat);
         }
-        if let Some(bars) = rt.bars.get(&(sym_up.clone(), Timeframe::H1)) {
-            if let Some(last) = bars.last() {
-                last_bar_ts.insert(sym_up, last.open_time_utc);
-            }
+        let init_last = match primary_tf {
+            Timeframe::H4 => rt
+                .bars
+                .get(&(sym_up.clone(), Timeframe::H1))
+                .and_then(|bars| resample_h1_to_h4_closed(bars, now).into_iter().last()),
+            Timeframe::M15 => rt
+                .bars
+                .get(&(sym_up.clone(), Timeframe::M15))
+                .and_then(|bars| bars.iter().rev().find(|b| b.is_closed_at(now)).cloned()),
+            _ => rt
+                .bars
+                .get(&(sym_up.clone(), Timeframe::H1))
+                .and_then(|bars| bars.iter().rev().find(|b| b.is_closed_at(now)).cloned()),
+        };
+        if let Some(last) = init_last {
+            last_bar_ts.insert(sym_up, last.open_time_utc);
         }
     }
-
-    let primary_tf = match cfg.timeframe.to_ascii_uppercase().as_str() {
-        "H4" => Timeframe::H4,
-        "M15" => Timeframe::M15,
-        _ => Timeframe::H1,
-    };
 
     // Main poll loop: ping + refresh broker state + timer compliance check + closed bars.
     let poll_sleep = poll_interval.max(Duration::from_millis(50));
@@ -350,7 +367,7 @@ pub fn run_mt5_session(
             let bars_resp = match client.call(BridgeCommand::FetchBars {
                 symbol: sym_up.clone(),
                 timeframe: fetch_tf.as_str().to_owned(),
-                count: 300,
+                count: fetch_bar_count,
             }) {
                 Ok(r) if r.ok => r,
                 _ => continue,
@@ -381,9 +398,10 @@ pub fn run_mt5_session(
                         b.spread_points,
                     )
                 })
+                .filter(|b| b.is_closed_at(now_utc))
                 .collect();
             let eval_bars = if primary_tf == Timeframe::H4 {
-                resample_h1_to_h4(&fetched)
+                resample_h1_to_h4_closed(&fetched, now_utc)
             } else {
                 fetched.clone()
             };
@@ -394,6 +412,48 @@ pub fn run_mt5_session(
                 continue;
             }
             last_bar_ts.insert(sym_up.clone(), newest.open_time_utc);
+
+            // Match backtest HTF semantics: H1/H4 reuse eval_bars; M15 fetches strictly closed H1.
+            let htf_bars = if primary_tf == Timeframe::M15 {
+                let h1_resp = match client.call(BridgeCommand::FetchBars {
+                    symbol: sym_up.clone(),
+                    timeframe: Timeframe::H1.as_str().to_owned(),
+                    count: 300,
+                }) {
+                    Ok(r) if r.ok => r,
+                    _ => continue,
+                };
+                let Some(h1_data) = h1_resp.data else {
+                    continue;
+                };
+                let raw_h1: Vec<RawBrokerBar> = h1_data
+                    .get("bars")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value(v).ok())
+                    .unwrap_or_default();
+                let Ok(conv_h1) = convert_broker_bars_to_utc(&raw_h1, &cfg.server_tz) else {
+                    continue;
+                };
+                conv_h1
+                    .into_iter()
+                    .map(|b| {
+                        UtcBar::new(
+                            sym_up.clone(),
+                            Timeframe::H1,
+                            b.timestamp_utc,
+                            b.open,
+                            b.high,
+                            b.low,
+                            b.close,
+                            b.tick_volume,
+                            b.spread_points,
+                        )
+                    })
+                    .filter(|b| b.is_closed_at(now_utc))
+                    .collect()
+            } else {
+                eval_bars.clone()
+            };
 
             if !rt.orchestrator.reconciled {
                 eprintln!("[bridge] {sym_up} bar skipped: account not cleanly reconciled");
@@ -484,7 +544,7 @@ pub fn run_mt5_session(
                             managed_position: managed_pos.as_ref(),
                             trades_today_for_symbol,
                             ltf_bars: &eval_bars,
-                            htf_bars: &fetched,
+                            htf_bars: &htf_bars,
                             news_status: &news_status,
                             max_tick_age_seconds: 120,
                             max_allowed_spread_price: inst.pip_size * dec!(10),

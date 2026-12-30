@@ -572,8 +572,11 @@ pub fn run_nt8_port_session<P: ExecutionPort>(
                 };
                 specs_snapshot.push(spec.clone());
 
-                let ltf_bars = match port.fetch_closed_bars(&sym_up, primary_tf, 200) {
-                    Ok(b) => b,
+                let ltf_bars: Vec<_> = match port.fetch_closed_bars(&sym_up, primary_tf, 200) {
+                    Ok(b) => b
+                        .into_iter()
+                        .filter(|bar| bar.is_closed_at(now_utc))
+                        .collect(),
                     Err(err) if port.broker_kind() == BrokerKind::Nt8 => {
                         orch.reconciled = false;
                         mark_nt8_disconnected(
@@ -594,9 +597,12 @@ pub fn run_nt8_port_session<P: ExecutionPort>(
                     continue;
                 }
                 last_bar_ts.insert(sym_up.clone(), newest.open_time_utc);
-                let htf_bars = port
+                let htf_bars: Vec<_> = port
                     .fetch_closed_bars(&sym_up, Timeframe::H1, 200)
-                    .unwrap_or_default();
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|bar| bar.is_closed_at(now_utc))
+                    .collect();
 
                 let open_positions_core: Vec<OpenPosition> = open_positions
                     .iter()

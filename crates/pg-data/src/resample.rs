@@ -55,6 +55,49 @@ pub fn resample_h1_to_h4(h1_bars: &[UtcBar]) -> Vec<UtcBar> {
     resample_aligned(h1_bars, Timeframe::H4)
 }
 
+/// Resamples strictly closed bars into strictly completed `target` buckets at `now_utc`.
+///
+/// Drops any input bar not closed by `now_utc` and any trailing output bucket whose
+/// `open_time_utc + target.duration_seconds() > now_utc`. Naturally handles weekends
+/// and session gaps once the bucket's wall-clock end has passed.
+pub fn resample_bars_closed(
+    bars: &[UtcBar],
+    target: Timeframe,
+    now_utc: DateTime<Utc>,
+) -> Result<Vec<UtcBar>, DataError> {
+    if let Some(bad) = bars
+        .iter()
+        .find(|b| b.timeframe.duration_seconds() > target.duration_seconds())
+    {
+        return Err(DataError::InvalidDataset {
+            symbol: bad.symbol.clone(),
+            timeframe: target.as_str().to_owned(),
+            reason: format!("cannot downsample from {} to {}", bad.timeframe, target),
+        });
+    }
+    let closed_input: Vec<UtcBar> = bars
+        .iter()
+        .filter(|b| b.is_closed_at(now_utc))
+        .cloned()
+        .collect();
+    let mut out = resample_aligned(&closed_input, target);
+    out.retain(|b| b.is_closed_at(now_utc));
+    Ok(out)
+}
+
+/// Resamples strictly closed `H1` bars into strictly completed `H4` bars at `now_utc`.
+#[must_use]
+pub fn resample_h1_to_h4_closed(h1_bars: &[UtcBar], now_utc: DateTime<Utc>) -> Vec<UtcBar> {
+    let closed_input: Vec<UtcBar> = h1_bars
+        .iter()
+        .filter(|b| b.is_closed_at(now_utc))
+        .cloned()
+        .collect();
+    let mut out = resample_aligned(&closed_input, Timeframe::H4);
+    out.retain(|b| b.is_closed_at(now_utc));
+    out
+}
+
 fn resample_aligned(bars: &[UtcBar], target: Timeframe) -> Vec<UtcBar> {
     let mut out: Vec<UtcBar> = Vec::new();
     let mut current: Option<UtcBar> = None;
