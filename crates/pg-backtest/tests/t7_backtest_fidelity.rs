@@ -6,9 +6,9 @@ use std::path::PathBuf;
 
 use chrono::{TimeZone, Utc};
 use pg_backtest::{
-    run_futures_portfolio_backtest, run_single_symbol_backtest,
-    run_single_symbol_backtest_with_options, BacktestOptions, CostModel, EntryFillMode,
-    FuturesBacktestOptions, FuturesCostModel, FuturesPortfolioLeg,
+    run_futures_portfolio_backtest, run_portfolio_backtest, run_single_symbol_backtest,
+    run_single_symbol_backtest_with_options, BacktestOptions, BarSeriesQuoteRates, CostModel,
+    EntryFillMode, FuturesBacktestOptions, FuturesCostModel, FuturesPortfolioLeg, PortfolioLeg,
 };
 use pg_core::{Direction, FuturesInstrumentConfig, InstrumentConfig, PropFirmProfile};
 use pg_data::{FuturesBarSeries, Timeframe, UtcBar};
@@ -361,4 +361,69 @@ fn shared_account_futures_portfolio_blocks_opposing_correlated_leg() {
     );
     assert_eq!(res.trades[0].symbol, "MES");
     assert!(res.diagnostics.signals_rejected >= 1);
+}
+
+#[test]
+fn fx_portfolio_next_bar_open_fills_at_next_open() {
+    let profile = load_fp();
+    let eurusd = load_eurusd();
+    let t0 = Utc.with_ymd_and_hms(2025, 3, 10, 10, 0, 0).unwrap();
+    let bars = vec![
+        UtcBar::new(
+            "EURUSD".to_owned(),
+            Timeframe::H1,
+            t0,
+            dec!(1.1000),
+            dec!(1.1010),
+            dec!(1.0990),
+            dec!(1.1005),
+            100,
+            0,
+        ),
+        UtcBar::new(
+            "EURUSD".to_owned(),
+            Timeframe::H1,
+            t0 + chrono::Duration::hours(1),
+            dec!(1.1030), // gapped +25 pips above signal bar close
+            dec!(1.1040),
+            dec!(1.1025),
+            dec!(1.1035),
+            100,
+            0,
+        ),
+    ];
+    let mut fx_rates = BarSeriesQuoteRates::new();
+    fx_rates.register_pair(&eurusd, &bars);
+    let mut strat = EnterOnceStrategy {
+        entered: false,
+        sl_dist: dec!(0.0060),
+    };
+    let legs = vec![PortfolioLeg {
+        instrument: &eurusd,
+        ltf_bars: &bars,
+        htf_bars: &bars,
+        strategy: &mut strat,
+    }];
+    let opts = BacktestOptions {
+        entry_fill_mode: EntryFillMode::NextBarOpen,
+        enforce_compliance_halt: false,
+        ..BacktestOptions::default()
+    };
+    let cost = CostModel {
+        slippage_pips: dec!(0),
+        ..CostModel::default()
+    };
+    let res =
+        run_portfolio_backtest("t7_port_nbo", &profile, legs, &cost, &fx_rates, &opts).unwrap();
+    assert_eq!(res.trades.len(), 1);
+    // Filled at next bar's open (1.1030) + instrument spread floor (0.4 pips), NOT signal close (1.1005).
+    assert!(
+        res.trades[0].entry_price >= dec!(1.1030) && res.trades[0].entry_price < dec!(1.1032),
+        "expected fill near next bar open 1.1030, got {}",
+        res.trades[0].entry_price
+    );
+    assert_eq!(
+        res.trades[0].entry_time_utc,
+        t0 + chrono::Duration::hours(1)
+    );
 }
