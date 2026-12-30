@@ -123,6 +123,32 @@ impl SqliteStateStore {
             .map_err(|err| err.to_string())?;
         }
 
+        // Idempotent column addition so NT8/SIM bridge snapshots persist broker_kind
+        // on both fresh and pre-existing v3 SQLite databases.
+        let has_broker_kind = {
+            let mut stmt = conn
+                .prepare("PRAGMA table_info(bridge_snapshots)")
+                .map_err(|err| err.to_string())?;
+            let cols = stmt
+                .query_map([], |r| r.get::<_, String>(1))
+                .map_err(|err| err.to_string())?;
+            let mut found = false;
+            for col in cols {
+                if col.map_err(|err| err.to_string())? == "broker_kind" {
+                    found = true;
+                    break;
+                }
+            }
+            found
+        };
+        if !has_broker_kind {
+            conn.execute(
+                "ALTER TABLE bridge_snapshots ADD COLUMN broker_kind TEXT NOT NULL DEFAULT 'mt5'",
+                [],
+            )
+            .map_err(|err| err.to_string())?;
+        }
+
         conn.pragma_update(None, "foreign_keys", true)
             .map_err(|err| err.to_string())?;
         conn.pragma_update(None, "busy_timeout", 5000)
