@@ -5,6 +5,7 @@ use std::path::Path;
 
 use chrono::{DateTime, Utc};
 use pg_core::Currency;
+use pg_risk::CorrelationExposureMatrix;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -67,8 +68,62 @@ pub struct DailyBrief {
     pub qualifying_days: u32,
     /// Required qualifying days per payout cycle.
     pub required_qualifying_days: u32,
+    /// Highest closed end-of-day balance observed (USD).
+    #[serde(default)]
+    pub eod_balance_hwm_usd: Decimal,
+    /// Fixed locked MLL floor in USD once permanently locked (`None` if unlocked).
+    #[serde(default)]
+    pub mll_locked_at_usd: Option<Decimal>,
+    /// Effective daily loss limit in USD (handles fixed caps and LucidScale DLL).
+    #[serde(default)]
+    pub active_daily_loss_limit_usd: Decimal,
+    /// Whether the soft daily loss limit pause is active for the current session.
+    #[serde(default)]
+    pub soft_dll_tripped: bool,
+    /// Whether `generated_at_utc` falls inside the session entry-halt or closed window.
+    #[serde(default)]
+    pub in_entry_halt_window: bool,
+    /// Whether `generated_at_utc` falls inside the session force-flat window.
+    #[serde(default)]
+    pub in_force_flat_window: bool,
+    /// Seconds remaining until the mandatory flat cutoff (`None` when not configured).
+    #[serde(default)]
+    pub seconds_until_flat_cutoff: Option<i64>,
+    /// Whether a consistency cap is active on this profile.
+    #[serde(default)]
+    pub consistency_enabled: bool,
+    /// Account-lifetime best single day share of total positive profit.
+    #[serde(default)]
+    pub lifetime_best_day_share_pct: Decimal,
+    /// Whether the required payout balance buffer has been met.
+    #[serde(default)]
+    pub payout_buffer_met: bool,
+    /// Withdrawable payout amount in USD after buffer, share, and cap rules.
+    #[serde(default)]
+    pub withdrawable_payout_usd: Decimal,
+    /// Number of payout requests already recorded on this account.
+    #[serde(default)]
+    pub payout_count: u32,
+    /// Whether an evaluation account has reached its profit target.
+    #[serde(default)]
+    pub eval_passed: bool,
+    /// Account-lifetime net profit share from trades held `<= max_hold_seconds`.
+    #[serde(default)]
+    pub microscalp_profit_share_pct: Decimal,
+    /// Whether the sticky anti-microscalping entry halt is currently latched.
+    #[serde(default)]
+    pub microscalp_halt_latched: bool,
+    /// Remaining calendar days before inactivity deletion (`None` when disabled).
+    #[serde(default)]
+    pub days_until_inactivity_deletion: Option<i64>,
+    /// Active scaling-tier contract cap in micro-equivalents (`None` when uncapped).
+    #[serde(default)]
+    pub scaling_cap_micros: Option<u32>,
     /// Current net signed currency exposure.
     pub net_exposure: BTreeMap<Currency, Decimal>,
+    /// Current correlation-group exposure matrix across open/pending positions.
+    #[serde(default)]
+    pub correlation_exposure: CorrelationExposureMatrix,
     /// Upcoming high-impact news notes.
     pub upcoming_news: Vec<String>,
     /// Current anomaly alerts (if any).
@@ -92,26 +147,77 @@ pub fn render_daily_brief_markdown(brief: &DailyBrief) -> String {
         "- **Equity / SOD / HWM:** `${}` / `${}` / `${}`\n",
         brief.equity_usd, brief.sod_equity_usd, brief.high_water_mark_usd
     ));
+    let mll_lock_label = match brief.mll_locked_at_usd {
+        Some(lock) => format!("Locked at `${lock}`"),
+        None if brief.trailing_locked => "Locked".to_owned(),
+        None => "Trailing".to_owned(),
+    };
     md.push_str(&format!(
-        "- **Trailing Floor:** `${}` ({})\n",
-        brief.trailing_floor_usd,
-        if brief.trailing_locked {
-            "Locked"
-        } else {
-            "Trailing"
-        }
+        "- **EOD HWM / Trailing Floor:** `${}` / `${}` ({mll_lock_label})\n",
+        brief.eod_balance_hwm_usd, brief.trailing_floor_usd
     ));
     md.push_str(&format!(
-        "- **DD Room:** Daily `${}` | Overall `${}`\n",
-        brief.daily_loss_room_usd, brief.overall_dd_room_usd
+        "- **DD Room:** Daily `${}` (limit `${}`, soft DLL tripped `{}`) | Overall `${}`\n",
+        brief.daily_loss_room_usd,
+        brief.active_daily_loss_limit_usd,
+        brief.soft_dll_tripped,
+        brief.overall_dd_room_usd
+    ));
+    let cutoff_label = brief
+        .seconds_until_flat_cutoff
+        .map_or_else(|| "n/a".to_owned(), |secs| format!("{secs}s"));
+    md.push_str(&format!(
+        "- **Session Flat Window:** Entry halt `{}` | Force flat `{}` | Cutoff countdown `{cutoff_label}`\n",
+        brief.in_entry_halt_window, brief.in_force_flat_window
     ));
     md.push_str(&format!(
-        "- **Consistency & Days:** Best-day share `{}` | Profit Lock `{}` | Qualifying `{}/{}`\n\n",
+        "- **Consistency & Days:** Enabled `{}` | Best-day share `{}` (lifetime `{}`) | Profit Lock `{}` | Qualifying `{}/{}`\n",
+        brief.consistency_enabled,
         brief.best_day_share_pct,
+        brief.lifetime_best_day_share_pct,
         brief.daily_profit_locked,
         brief.qualifying_days,
         brief.required_qualifying_days
     ));
+    md.push_str(&format!(
+        "- **Payout & Status:** Buffer met `{}` | Withdrawable `${}` | Payout count `{}` | Eval passed `{}`\n",
+        brief.payout_buffer_met,
+        brief.withdrawable_payout_usd,
+        brief.payout_count,
+        brief.eval_passed
+    ));
+    let scaling_label = brief
+        .scaling_cap_micros
+        .map_or_else(|| "uncapped".to_owned(), |cap| format!("{cap} micros"));
+    let inactivity_label = brief
+        .days_until_inactivity_deletion
+        .map_or_else(|| "disabled".to_owned(), |d| format!("{d}d"));
+    md.push_str(&format!(
+        "- **Guards:** Scaling cap `{scaling_label}` | Microscalp share `{}` (latched `{}`) | Inactivity `{inactivity_label}`\n\n",
+        brief.microscalp_profit_share_pct, brief.microscalp_halt_latched
+    ));
+    md.push_str("## Correlation Exposure\n");
+    let active_groups: Vec<_> = brief
+        .correlation_exposure
+        .by_group
+        .iter()
+        .filter(|(_, entry)| entry.position_count > 0)
+        .collect();
+    if active_groups.is_empty() {
+        md.push_str("- Flat across all correlation groups.\n\n");
+    } else {
+        for (group, entry) in active_groups {
+            md.push_str(&format!(
+                "- **{group}:** positions `{}` | total `{}` (long `{}` / short `{}`) | `{}` micro-eq\n",
+                entry.position_count,
+                entry.total_risk_pct,
+                entry.long_risk_pct,
+                entry.short_risk_pct,
+                entry.micro_equivalents
+            ));
+        }
+        md.push('\n');
+    }
     md.push_str("## Upcoming News\n");
     if brief.upcoming_news.is_empty() {
         md.push_str("- None inside blackout lookahead.\n");

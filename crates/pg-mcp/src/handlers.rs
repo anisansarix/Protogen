@@ -4,7 +4,7 @@
 //! Security boundary: SQLite is ALWAYS opened with `SQLITE_OPEN_READ_ONLY`.
 //! No tool can mutate account state, place/modify/close orders, or alter risk limits.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -18,8 +18,8 @@ use pg_compliance::{
 };
 use pg_core::{Currency, InstrumentConfig, OpenPosition, PropFirmProfile};
 use pg_data::{load_bars_from_csv_file, Timeframe};
-use pg_risk::CurrencyExposureMatrix;
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+use pg_risk::{resolve_scaling_cap_micros, CorrelationExposureMatrix, CurrencyExposureMatrix};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use serde_json::{json, Value};
@@ -142,20 +142,170 @@ fn handle_list_accounts(ctx: &McpContext) -> Result<Value, String> {
     Ok(json!({ "accounts": out }))
 }
 
-type AccountEvalTuple = (
-    String,
-    String,
-    pg_compliance::ComplianceDecision,
-    AccountComplianceState,
-    PropFirmProfile,
-    BTreeMap<Currency, Decimal>,
-);
+struct LoadedAccountEval {
+    name: String,
+    reset_tz: String,
+    decision: pg_compliance::ComplianceDecision,
+    state: AccountComplianceState,
+    profile: PropFirmProfile,
+    net_exposure: BTreeMap<Currency, Decimal>,
+    correlation_exposure: CorrelationExposureMatrix,
+    scaling_cap_micros: Option<u32>,
+}
+
+#[derive(Default)]
+struct OptionalComplianceCols {
+    eod_balance_hwm: Option<Decimal>,
+    mll_locked_at_usd: Option<Decimal>,
+    soft_dll_tripped: Option<bool>,
+    eval_passed: Option<bool>,
+    payout_count: Option<u32>,
+    cycle_start_date: Option<NaiveDate>,
+    cycle_profit_usd: Option<Decimal>,
+    cycle_daily_pnl: Option<BTreeMap<NaiveDate, Decimal>>,
+    last_nonzero_trade_date: Option<NaiveDate>,
+    microscalp_profit_usd: Option<Decimal>,
+    total_positive_trade_profit_usd: Option<Decimal>,
+    microscalp_halt_latched: Option<bool>,
+}
+
+const OPTIONAL_COMPLIANCE_COLS: &[&str] = &[
+    "eod_balance_hwm",
+    "mll_locked_at_usd",
+    "soft_dll_tripped",
+    "eval_passed",
+    "payout_count",
+    "cycle_start_date",
+    "cycle_profit_usd",
+    "cycle_daily_pnl_json",
+    "last_nonzero_trade_date",
+    "microscalp_profit_usd",
+    "total_positive_trade_profit_usd",
+    "microscalp_halt_latched",
+];
+
+fn table_columns(conn: &Connection, table: &str) -> Result<BTreeSet<String>, String> {
+    let sql = format!("PRAGMA table_info({table})");
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| r.get::<_, String>(1))
+        .map_err(|e| e.to_string())?;
+    let mut cols = BTreeSet::new();
+    for item in rows {
+        cols.insert(item.map_err(|e| e.to_string())?);
+    }
+    Ok(cols)
+}
+
+fn parse_opt_decimal(row: &Row<'_>, idx: usize) -> Option<Decimal> {
+    row.get::<_, Option<String>>(idx)
+        .ok()
+        .flatten()
+        .and_then(|s| {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Decimal::from_str(trimmed).ok()
+            }
+        })
+}
+
+fn parse_opt_date(row: &Row<'_>, idx: usize) -> Option<NaiveDate> {
+    row.get::<_, Option<String>>(idx)
+        .ok()
+        .flatten()
+        .and_then(|s| {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                NaiveDate::parse_from_str(trimmed, "%Y-%m-%d").ok()
+            }
+        })
+}
+
+fn parse_opt_bool(row: &Row<'_>, idx: usize) -> Option<bool> {
+    row.get::<_, Option<i64>>(idx)
+        .ok()
+        .flatten()
+        .map(|v| v != 0)
+}
+
+fn parse_opt_u32(row: &Row<'_>, idx: usize) -> Option<u32> {
+    row.get::<_, Option<i64>>(idx)
+        .ok()
+        .flatten()
+        .and_then(|v| u32::try_from(v).ok())
+}
+
+fn parse_opt_daily_map(row: &Row<'_>, idx: usize) -> Option<BTreeMap<NaiveDate, Decimal>> {
+    row.get::<_, Option<String>>(idx)
+        .ok()
+        .flatten()
+        .and_then(|s| {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                serde_json::from_str::<BTreeMap<NaiveDate, Decimal>>(trimmed).ok()
+            }
+        })
+}
+
+fn load_optional_compliance_cols(
+    conn: &Connection,
+    account_id: &str,
+    existing_cols: &BTreeSet<String>,
+) -> Result<OptionalComplianceCols, String> {
+    let selected: Vec<&str> = OPTIONAL_COMPLIANCE_COLS
+        .iter()
+        .copied()
+        .filter(|col| existing_cols.contains(*col))
+        .collect();
+    if selected.is_empty() {
+        return Ok(OptionalComplianceCols::default());
+    }
+
+    let sql = format!(
+        "SELECT {} FROM account_compliance_state WHERE account_id = ?1",
+        selected.join(", ")
+    );
+    conn.query_row(&sql, params![account_id], |row| {
+        let mut out = OptionalComplianceCols::default();
+        for (idx, col_name) in selected.iter().enumerate() {
+            match *col_name {
+                "eod_balance_hwm" => out.eod_balance_hwm = parse_opt_decimal(row, idx),
+                "mll_locked_at_usd" => out.mll_locked_at_usd = parse_opt_decimal(row, idx),
+                "soft_dll_tripped" => out.soft_dll_tripped = parse_opt_bool(row, idx),
+                "eval_passed" => out.eval_passed = parse_opt_bool(row, idx),
+                "payout_count" => out.payout_count = parse_opt_u32(row, idx),
+                "cycle_start_date" => out.cycle_start_date = parse_opt_date(row, idx),
+                "cycle_profit_usd" => out.cycle_profit_usd = parse_opt_decimal(row, idx),
+                "cycle_daily_pnl_json" => out.cycle_daily_pnl = parse_opt_daily_map(row, idx),
+                "last_nonzero_trade_date" => {
+                    out.last_nonzero_trade_date = parse_opt_date(row, idx);
+                }
+                "microscalp_profit_usd" => out.microscalp_profit_usd = parse_opt_decimal(row, idx),
+                "total_positive_trade_profit_usd" => {
+                    out.total_positive_trade_profit_usd = parse_opt_decimal(row, idx);
+                }
+                "microscalp_halt_latched" => {
+                    out.microscalp_halt_latched = parse_opt_bool(row, idx);
+                }
+                _ => {}
+            }
+        }
+        Ok(out)
+    })
+    .map_err(|e| format!("failed reading optional compliance columns for '{account_id}': {e}"))
+}
 
 fn load_account_eval(
     conn: &Connection,
     account_id: &str,
     ctx: &McpContext,
-) -> Result<AccountEvalTuple, String> {
+) -> Result<LoadedAccountEval, String> {
     let (name, profile_id, reset_tz): (String, String, String) = conn
         .query_row(
             "SELECT name, firm_profile_id, reset_timezone FROM accounts WHERE id = ?1",
@@ -163,11 +313,7 @@ fn load_account_eval(
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .map_err(|e| format!("account '{account_id}' not found: {e}"))?;
-    let profile_path = ctx
-        .config_dir
-        .join("prop_firms")
-        .join(format!("{profile_id}.toml"));
-    let profile = PropFirmProfile::from_toml_file(&profile_path).map_err(|e| e.to_string())?;
+    let profile = load_firm_profile_by_id(&profile_id, ctx)?;
 
     let (sod_s, hwm_s, locked, profit_locked, date_s): (String, String, i64, i64, String) = conn
         .query_row(
@@ -177,6 +323,9 @@ fn load_account_eval(
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .map_err(|e| format!("compliance state missing for '{account_id}': {e}"))?;
+
+    let state_cols = table_columns(conn, "account_compliance_state")?;
+    let opt = load_optional_compliance_cols(conn, account_id, &state_cols)?;
 
     let mut daily_pnl_by_date = BTreeMap::new();
     if let Ok(mut stmt) = conn.prepare(
@@ -196,15 +345,42 @@ fn load_account_eval(
         }
     }
 
+    let sod_equity = Decimal::from_str(&sod_s).unwrap_or(profile.initial_balance);
+    let last_trade_date =
+        NaiveDate::parse_from_str(&date_s, "%Y-%m-%d").unwrap_or_else(|_| Utc::now().date_naive());
+    let cycle_start_date = opt.cycle_start_date.unwrap_or(last_trade_date);
+    let cycle_daily_pnl = opt.cycle_daily_pnl.unwrap_or_else(|| {
+        daily_pnl_by_date
+            .iter()
+            .filter(|(&d, _)| d >= cycle_start_date)
+            .map(|(&d, &p)| (d, p))
+            .collect()
+    });
+
     let mut state = AccountComplianceState {
         account_id: account_id.to_owned(),
-        sod_equity: Decimal::from_str(&sod_s).unwrap_or(profile.initial_balance),
+        sod_equity,
         high_water_mark: Decimal::from_str(&hwm_s).unwrap_or(profile.initial_balance),
         trailing_locked: locked != 0,
         daily_profit_locked: profit_locked != 0,
-        last_trade_date: NaiveDate::parse_from_str(&date_s, "%Y-%m-%d")
-            .unwrap_or_else(|_| Utc::now().date_naive()),
+        last_trade_date,
         daily_pnl_by_date,
+        eod_balance_hwm: opt
+            .eod_balance_hwm
+            .unwrap_or_else(|| sod_equity.max(profile.initial_balance)),
+        mll_locked_at_usd: opt.mll_locked_at_usd,
+        soft_dll_tripped: opt.soft_dll_tripped.unwrap_or(false),
+        eval_passed: opt.eval_passed.unwrap_or(false),
+        payout_count: opt.payout_count.unwrap_or(0),
+        cycle_start_date,
+        cycle_profit_usd: opt.cycle_profit_usd.unwrap_or(Decimal::ZERO),
+        cycle_daily_pnl,
+        last_nonzero_trade_date: opt.last_nonzero_trade_date,
+        microscalp_profit_usd: opt.microscalp_profit_usd.unwrap_or(Decimal::ZERO),
+        total_positive_trade_profit_usd: opt
+            .total_positive_trade_profit_usd
+            .unwrap_or(Decimal::ZERO),
+        microscalp_halt_latched: opt.microscalp_halt_latched.unwrap_or(false),
     };
 
     let open_positions: Vec<OpenPosition> = conn
@@ -219,6 +395,7 @@ fn load_account_eval(
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
     let net_exposure = CurrencyExposureMatrix::from_positions(&open_positions).net_by_currency;
+    let correlation_exposure = CorrelationExposureMatrix::from_positions(&open_positions);
 
     let now = Utc::now();
     let news = pg_compliance::load_news_status(
@@ -229,8 +406,50 @@ fn load_account_eval(
     let sod = state.sod_equity;
     let decision = evaluate_compliance(&profile, &mut state, sod, sod, now, None, &news)
         .map_err(|e| e.to_string())?;
+    let closed_profit_usd = sod
+        .checked_sub(profile.initial_balance)
+        .unwrap_or(Decimal::ZERO);
+    let scaling_cap_micros = resolve_scaling_cap_micros(closed_profit_usd, &profile.scaling_tiers);
 
-    Ok((name, reset_tz, decision, state, profile, net_exposure))
+    Ok(LoadedAccountEval {
+        name,
+        reset_tz,
+        decision,
+        state,
+        profile,
+        net_exposure,
+        correlation_exposure,
+        scaling_cap_micros,
+    })
+}
+
+fn load_firm_profile_by_id(profile_id: &str, ctx: &McpContext) -> Result<PropFirmProfile, String> {
+    let trimmed = profile_id.trim();
+    if trimmed.is_empty() {
+        return Err("missing required parameter 'firm_profile_id'".to_owned());
+    }
+    if !trimmed
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err(format!("invalid firm_profile_id '{trimmed}'"));
+    }
+    let profile_path = ctx
+        .config_dir
+        .join("prop_firms")
+        .join(format!("{trimmed}.toml"));
+    PropFirmProfile::from_toml_file(&profile_path).map_err(|e| e.to_string())
+}
+
+fn resolve_required_firm_profile(
+    args: &Value,
+    ctx: &McpContext,
+) -> Result<PropFirmProfile, String> {
+    let raw = args
+        .get("firm_profile_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing required parameter 'firm_profile_id'".to_owned())?;
+    load_firm_profile_by_id(raw, ctx)
 }
 
 fn first_account_id(conn: &Connection) -> Result<String, String> {
@@ -246,24 +465,46 @@ fn handle_account_compliance(args: &Value, ctx: &McpContext) -> Result<Value, St
         Some(id) if !id.is_empty() => id.to_owned(),
         _ => first_account_id(&conn)?,
     };
-    let (name, reset_tz, decision, state, profile, _) = load_account_eval(&conn, &acc_id, ctx)?;
+    let eval = load_account_eval(&conn, &acc_id, ctx)?;
     Ok(json!({
         "account_id": acc_id,
-        "account_name": name,
-        "reset_timezone": reset_tz,
-        "status": decision.status,
-        "can_open_new_entry": decision.can_open_new_entry,
-        "sod_equity": state.sod_equity.to_string(),
-        "high_water_mark": state.high_water_mark.to_string(),
-        "trailing_floor_usd": decision.trailing_floor_usd.to_string(),
-        "trailing_locked": state.trailing_locked,
-        "daily_loss_used_usd": decision.daily_loss_used_usd.to_string(),
-        "overall_dd_used_pct": decision.overall_dd_used_pct.to_string(),
-        "best_day_share_pct": decision.consistency.best_day_share_pct.to_string(),
-        "daily_profit_locked": state.daily_profit_locked,
-        "qualifying_days": decision.consistency.qualifying_days,
-        "required_qualifying_days": profile.min_qualifying_days,
-        "block_reasons": decision.block_reasons
+        "account_name": eval.name,
+        "firm_profile_id": eval.profile.id,
+        "broker_kind": eval.profile.broker_kind,
+        "drawdown_mode": eval.profile.drawdown_mode,
+        "reset_timezone": eval.reset_tz,
+        "status": eval.decision.status,
+        "can_open_new_entry": eval.decision.can_open_new_entry,
+        "sod_equity": eval.state.sod_equity.to_string(),
+        "high_water_mark": eval.state.high_water_mark.to_string(),
+        "eod_balance_hwm_usd": eval.state.eod_balance_hwm.to_string(),
+        "trailing_floor_usd": eval.decision.trailing_floor_usd.to_string(),
+        "trailing_locked": eval.decision.trailing_locked,
+        "mll_locked_at_usd": eval.decision.mll_locked_at_usd.map(|d| d.to_string()),
+        "active_daily_loss_limit_usd": eval.decision.active_daily_loss_limit_usd.to_string(),
+        "daily_loss_used_usd": eval.decision.daily_loss_used_usd.to_string(),
+        "daily_loss_room_usd": eval.decision.daily_loss_room_usd.to_string(),
+        "overall_dd_room_usd": eval.decision.overall_dd_room_usd.to_string(),
+        "soft_dll_tripped": eval.decision.soft_dll_tripped,
+        "in_entry_halt_window": eval.decision.in_entry_halt_window,
+        "in_force_flat_window": eval.decision.in_force_flat_window,
+        "seconds_until_flat_cutoff": eval.decision.seconds_until_flat_cutoff,
+        "overall_dd_used_pct": eval.decision.overall_dd_used_pct.to_string(),
+        "consistency_enabled": eval.decision.consistency.consistency_enabled,
+        "best_day_share_pct": eval.decision.consistency.best_day_share_pct.to_string(),
+        "lifetime_best_day_share_pct": eval.decision.consistency.lifetime_best_day_share_pct.to_string(),
+        "daily_profit_locked": eval.state.daily_profit_locked,
+        "qualifying_days": eval.decision.consistency.qualifying_days,
+        "required_qualifying_days": eval.decision.consistency.required_qualifying_days,
+        "payout_buffer_met": eval.decision.consistency.payout_buffer_met,
+        "withdrawable_payout_usd": eval.decision.consistency.withdrawable_payout_usd.to_string(),
+        "payout_count": eval.decision.consistency.payout_count,
+        "eval_passed": eval.decision.eval_passed,
+        "microscalp_profit_share_pct": eval.decision.microscalp_profit_share_pct.to_string(),
+        "microscalp_halt_latched": eval.decision.microscalp_halt_latched,
+        "days_until_inactivity_deletion": eval.decision.days_until_inactivity_deletion,
+        "scaling_cap_micros": eval.scaling_cap_micros,
+        "block_reasons": eval.decision.block_reasons
     }))
 }
 
@@ -273,8 +514,12 @@ fn handle_currency_exposure(args: &Value, ctx: &McpContext) -> Result<Value, Str
         Some(id) if !id.is_empty() => id.to_owned(),
         _ => first_account_id(&conn)?,
     };
-    let (_, _, _, _, _, net) = load_account_eval(&conn, &acc_id, ctx)?;
-    Ok(json!({ "account_id": acc_id, "net_exposure": net }))
+    let eval = load_account_eval(&conn, &acc_id, ctx)?;
+    Ok(json!({
+        "account_id": acc_id,
+        "net_exposure": eval.net_exposure,
+        "correlation_exposure": eval.correlation_exposure
+    }))
 }
 
 fn handle_trade_journal(args: &Value, ctx: &McpContext) -> Result<Value, String> {
@@ -421,8 +666,7 @@ fn handle_run_backtest(
         })
         .unwrap_or_else(|| vec!["EURUSD".to_owned()]);
 
-    let profile_path = ctx.config_dir.join("prop_firms/fundingpips_zero_25k.toml");
-    let profile = PropFirmProfile::from_toml_file(&profile_path).map_err(|e| e.to_string())?;
+    let profile = resolve_required_firm_profile(args, ctx)?;
     let mut datasets = Vec::with_capacity(symbols.len());
     for sym in &symbols {
         let inst_path = ctx
@@ -472,8 +716,7 @@ fn handle_run_backtest(
 }
 
 fn handle_simulate_survival(args: &Value, ctx: &McpContext) -> Result<Value, String> {
-    let profile_path = ctx.config_dir.join("prop_firms/fundingpips_zero_25k.toml");
-    let profile = PropFirmProfile::from_toml_file(&profile_path).map_err(|e| e.to_string())?;
+    let profile = resolve_required_firm_profile(args, ctx)?;
     let r_vals: Vec<Decimal> = args
         .get("r_multiples")
         .and_then(Value::as_array)
@@ -507,28 +750,44 @@ fn handle_export_daily_brief(args: &Value, ctx: &McpContext) -> Result<Value, St
         Some(id) if !id.is_empty() => id.to_owned(),
         _ => first_account_id(&conn)?,
     };
-    let (name, reset_tz, decision, state, profile, net_exposure) =
-        load_account_eval(&conn, &acc_id, ctx)?;
-    let daily_limit = state.sod_equity * profile.daily_loss_limit_pct;
+    let eval = load_account_eval(&conn, &acc_id, ctx)?;
     let brief = DailyBrief {
         generated_at_utc: Utc::now(),
         account_id: acc_id,
-        account_name: name,
-        reset_timezone: reset_tz,
-        sod_equity_usd: state.sod_equity,
-        equity_usd: state.sod_equity,
-        high_water_mark_usd: state.high_water_mark,
-        trailing_floor_usd: decision.trailing_floor_usd,
-        trailing_locked: state.trailing_locked,
-        daily_loss_room_usd: (daily_limit - decision.daily_loss_used_usd).max(Decimal::ZERO),
-        overall_dd_room_usd: (state.sod_equity - decision.trailing_floor_usd).max(Decimal::ZERO),
-        best_day_share_pct: decision.consistency.best_day_share_pct,
-        daily_profit_locked: state.daily_profit_locked,
-        qualifying_days: decision.consistency.qualifying_days,
-        required_qualifying_days: profile.min_qualifying_days,
-        net_exposure,
+        account_name: eval.name,
+        reset_timezone: eval.reset_tz,
+        sod_equity_usd: eval.state.sod_equity,
+        equity_usd: eval.state.sod_equity,
+        high_water_mark_usd: eval.state.high_water_mark,
+        trailing_floor_usd: eval.decision.trailing_floor_usd,
+        trailing_locked: eval.decision.trailing_locked,
+        daily_loss_room_usd: eval.decision.daily_loss_room_usd,
+        overall_dd_room_usd: eval.decision.overall_dd_room_usd,
+        best_day_share_pct: eval.decision.consistency.best_day_share_pct,
+        daily_profit_locked: eval.state.daily_profit_locked,
+        qualifying_days: eval.decision.consistency.qualifying_days,
+        required_qualifying_days: eval.decision.consistency.required_qualifying_days,
+        eod_balance_hwm_usd: eval.state.eod_balance_hwm,
+        mll_locked_at_usd: eval.decision.mll_locked_at_usd,
+        active_daily_loss_limit_usd: eval.decision.active_daily_loss_limit_usd,
+        soft_dll_tripped: eval.decision.soft_dll_tripped,
+        in_entry_halt_window: eval.decision.in_entry_halt_window,
+        in_force_flat_window: eval.decision.in_force_flat_window,
+        seconds_until_flat_cutoff: eval.decision.seconds_until_flat_cutoff,
+        consistency_enabled: eval.decision.consistency.consistency_enabled,
+        lifetime_best_day_share_pct: eval.decision.consistency.lifetime_best_day_share_pct,
+        payout_buffer_met: eval.decision.consistency.payout_buffer_met,
+        withdrawable_payout_usd: eval.decision.consistency.withdrawable_payout_usd,
+        payout_count: eval.decision.consistency.payout_count,
+        eval_passed: eval.decision.eval_passed,
+        microscalp_profit_share_pct: eval.decision.microscalp_profit_share_pct,
+        microscalp_halt_latched: eval.decision.microscalp_halt_latched,
+        days_until_inactivity_deletion: eval.decision.days_until_inactivity_deletion,
+        scaling_cap_micros: eval.scaling_cap_micros,
+        net_exposure: eval.net_exposure,
+        correlation_exposure: eval.correlation_exposure,
         upcoming_news: Vec::new(),
-        alerts: decision.block_reasons,
+        alerts: eval.decision.block_reasons,
     };
     write_daily_brief_files(&ctx.snapshots_dir, &brief).map_err(|e| e.to_string())?;
     Ok(json!({
