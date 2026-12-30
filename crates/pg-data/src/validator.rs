@@ -1,6 +1,8 @@
 //! Structural and temporal data-quality validator for multi-pair UTC bar datasets.
 
 use chrono::{DateTime, Datelike, Utc, Weekday};
+use pg_core::cme_session_at;
+use pg_core::CmeSession;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -70,6 +72,20 @@ pub struct DataQualityReport {
 /// and non-weekend gaps across a slice of UTC bars.
 #[must_use]
 pub fn validate_bars(bars: &[UtcBar]) -> DataQualityReport {
+    validate_bars_with_gap_filter(bars, is_fx_weekend_gap)
+}
+
+/// Validates CME futures UTC bars, treating daily `17:00..18:00 ET` maintenance breaks
+/// and Friday-to-Sunday CME weekend closures as expected market closures.
+#[must_use]
+pub fn validate_futures_bars(bars: &[UtcBar]) -> DataQualityReport {
+    validate_bars_with_gap_filter(bars, is_cme_expected_gap)
+}
+
+fn validate_bars_with_gap_filter(
+    bars: &[UtcBar],
+    expected_gap: fn(DateTime<Utc>, DateTime<Utc>) -> bool,
+) -> DataQualityReport {
     let mut critical_issues = Vec::new();
     let mut gap_warnings = Vec::new();
 
@@ -112,7 +128,7 @@ pub fn validate_bars(bars: &[UtcBar]) -> DataQualityReport {
             } else {
                 let expected = bar.timeframe.duration_seconds();
                 let gap = (bar.open_time_utc - prev.open_time_utc).num_seconds();
-                if gap > expected && !is_fx_weekend_gap(prev.open_time_utc, bar.open_time_utc) {
+                if gap > expected && !expected_gap(prev.open_time_utc, bar.open_time_utc) {
                     gap_warnings.push(DataIssue::UnexpectedGap {
                         index: i,
                         from_utc: prev.open_time_utc,
@@ -139,6 +155,20 @@ fn is_fx_weekend_gap(from_utc: DateTime<Utc>, to_utc: DateTime<Utc>) -> bool {
     (24..=60).contains(&gap_hours)
         && matches!(from_utc.weekday(), Weekday::Fri)
         && matches!(to_utc.weekday(), Weekday::Sun | Weekday::Mon)
+}
+
+/// Returns `true` for CME daily maintenance breaks (`17:00..18:00 ET`) and weekend closures.
+fn is_cme_expected_gap(from_utc: DateTime<Utc>, to_utc: DateTime<Utc>) -> bool {
+    let gap_secs = (to_utc - from_utc).num_seconds();
+    if is_fx_weekend_gap(from_utc, to_utc) {
+        return true;
+    }
+    // Daily CME maintenance break (17:00..18:00 ET, ~60-75 min when accounting for Lucid 16:45 flat).
+    if (3_600..=5_400).contains(&gap_secs) {
+        let mid = from_utc + chrono::Duration::seconds(gap_secs / 2);
+        return matches!(cme_session_at(mid), CmeSession::MaintenanceBreak);
+    }
+    false
 }
 
 #[cfg(test)]
@@ -180,5 +210,39 @@ mod tests {
         let report = validate_bars(&bars);
         assert!(!report.is_valid);
         assert_eq!(report.critical_issues.len(), 3);
+    }
+
+    #[test]
+    fn futures_validator_ignores_cme_daily_maintenance_break() {
+        // Mon 2026-06-15 16:59 EDT (20:59 UTC) -> 18:00 EDT (22:00 UTC)
+        let before = Utc.with_ymd_and_hms(2026, 6, 15, 20, 59, 0).unwrap();
+        let after = Utc.with_ymd_and_hms(2026, 6, 15, 22, 0, 0).unwrap();
+        let bars = vec![
+            UtcBar::new(
+                "MES".to_owned(),
+                Timeframe::M1,
+                before,
+                dec!(5500.00),
+                dec!(5500.50),
+                dec!(5499.75),
+                dec!(5500.25),
+                50,
+                0,
+            ),
+            UtcBar::new(
+                "MES".to_owned(),
+                Timeframe::M1,
+                after,
+                dec!(5500.25),
+                dec!(5500.75),
+                dec!(5500.00),
+                dec!(5500.50),
+                40,
+                0,
+            ),
+        ];
+        let report = validate_futures_bars(&bars);
+        assert!(report.is_valid);
+        assert!(report.gap_warnings.is_empty());
     }
 }

@@ -8,6 +8,14 @@ pub mod guard;
 pub mod sizing;
 
 pub use error::RiskError;
-pub use exposure::CurrencyExposureMatrix;
-pub use guard::{RiskGuard, RiskGuardContext, RiskGuardOutcome};
-pub use sizing::{compute_lot_size, SizingInput, SizingResult};
+pub use exposure::{
+    check_anti_hedging, CorrelationExposureMatrix, CurrencyExposureMatrix, GroupExposureEntry,
+    SiblingAccountExposure,
+};
+pub use guard::{
+    resolve_scaling_cap_micros, FuturesRiskGuardContext, FuturesRiskGuardOutcome, RiskGuard,
+    RiskGuardContext, RiskGuardOutcome,
+};
+pub use sizing::{
+    compute_futures_contracts, compute_lot_size, FuturesSizingInput, SizingInput, SizingResult,
+};

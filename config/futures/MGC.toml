@@ -1,0 +1,26 @@
+# ProtoGen Futures Instrument Template: Micro Gold (MGC)
+# Verified Lucid Trading all-in fees (2026-12-30) — confirm on your broker statement before real capital.
+# All decimal fields are encoded as strings to avoid floating-point rounding.
+
+symbol = "MGC"
+exchange = "COMEX"
+correlation_group = "metals"
+digits = 1
+tick_size = "0.10"
+tick_value_usd = "1.00"
+point_value_usd = "10.00"
+volume_min = "1"
+volume_max = "40"
+volume_step = "1"
+micro_equivalent_weight = 1
+
+# Verified Lucid Trading schedule (all-in per side, checked 2026-12-30): $0.80/side ($1.60 round-trip).
+commission_per_side_usd = "0.80"
+exchange_fee_per_side_usd = "0.00"
+nfa_fee_per_side_usd = "0.00"
+intraday_margin_usd = "100.00"
+
+default_risk_factor = "1.00"
+max_trades_per_day = 2
+default_spread_ticks = 2
+contract_months = ["G", "J", "M", "Q", "Z"]

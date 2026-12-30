@@ -76,6 +76,90 @@ pub enum AssetClass {
     Forex,
     /// Spot precious metal (e.g., XAUUSD, XAGUSD).
     Metal,
+    /// Exchange-traded futures contract (e.g., CME MES, MNQ, COMEX MGC).
+    Futures,
+}
+
+/// Correlation group used for multi-asset exposure caps and anti-hedging enforcement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CorrelationGroup {
+    /// US equity index products (e.g., MES, ES, MNQ, NQ).
+    UsEquityIndex,
+    /// Precious and industrial metals (e.g., MGC, GC, XAUUSD, XAGUSD).
+    Metals,
+    /// Energy contracts (e.g., MCL, CL).
+    Energy,
+    /// Interest rate / Treasury futures.
+    Rates,
+    /// G10 spot FX and currency futures.
+    FxG10,
+    /// Cryptocurrency products.
+    Crypto,
+    /// Unclassified or standalone instruments.
+    Other,
+}
+
+impl CorrelationGroup {
+    /// Returns every correlation group tracked by exposure and anti-hedging checks.
+    pub const ALL: [Self; 7] = [
+        Self::UsEquityIndex,
+        Self::Metals,
+        Self::Energy,
+        Self::Rates,
+        Self::FxG10,
+        Self::Crypto,
+        Self::Other,
+    ];
+
+    /// Canonical snake_case identifier.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::UsEquityIndex => "us_equity_index",
+            Self::Metals => "metals",
+            Self::Energy => "energy",
+            Self::Rates => "rates",
+            Self::FxG10 => "fx_g10",
+            Self::Crypto => "crypto",
+            Self::Other => "other",
+        }
+    }
+}
+
+impl fmt::Display for CorrelationGroup {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// CME Globex / Lucid intraday session classification in `America/New_York`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CmeSession {
+    /// Extended electronic session outside RTH, flat window, maintenance, and weekend.
+    Globex,
+    /// Regular Trading Hours (`09:30`–`16:00 ET`, Mon–Fri).
+    Rth,
+    /// Mandatory Lucid pre-close flat window (`16:40`–`17:00 ET`, Mon–Fri).
+    LucidFlatWindow,
+    /// Daily CME maintenance break (`17:00`–`18:00 ET`, Mon–Thu).
+    MaintenanceBreak,
+    /// Weekend close (`Fri 17:00 ET`–`Sun 18:00 ET`).
+    WeekendClosed,
+}
+
+/// Execution bridge / broker backend kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BrokerKind {
+    /// MetaTrader 5 bridge (Spot FX / Metals CFDs).
+    #[default]
+    Mt5,
+    /// NinjaTrader 8 NinjaScript loopback TCP bridge (CME Futures).
+    Nt8,
+    /// Deterministic in-process simulation / paper replay adapter.
+    Sim,
 }
 
 /// Order or position direction.
@@ -130,6 +214,10 @@ pub enum ProgramType {
     OneStep,
     /// Two-step evaluation.
     TwoStep,
+    /// Futures evaluation phase (e.g., LucidFlex / LucidPro Eval).
+    FuturesEval,
+    /// Futures funded phase (e.g., LucidFlex / LucidPro Funded).
+    FuturesFunded,
 }
 
 /// DST-aware global trading session classification.
@@ -206,5 +294,33 @@ mod tests {
         assert_eq!(Direction::Short.sign(), -1);
         assert_eq!(Direction::Long.opposite(), Direction::Short);
         assert_eq!(Direction::Short.opposite(), Direction::Long);
+    }
+
+    #[test]
+    fn correlation_group_all_and_display_are_unique() {
+        assert_eq!(CorrelationGroup::ALL.len(), 7);
+        let mut seen = std::collections::BTreeSet::new();
+        for g in CorrelationGroup::ALL {
+            assert!(seen.insert(g.to_string()));
+            assert_eq!(g.to_string(), g.as_str());
+        }
+    }
+
+    #[test]
+    fn broker_kind_defaults_to_mt5_and_roundtrips_serde() {
+        assert_eq!(BrokerKind::default(), BrokerKind::Mt5);
+        #[derive(serde::Serialize, serde::Deserialize, PartialEq, Debug)]
+        struct Wrap {
+            broker_kind: BrokerKind,
+        }
+        let encoded = toml::to_string(&Wrap {
+            broker_kind: BrokerKind::Nt8,
+        })
+        .unwrap_or_default();
+        assert_eq!(encoded.trim(), "broker_kind = \"nt8\"");
+        let decoded: Wrap = toml::from_str(&encoded).unwrap_or(Wrap {
+            broker_kind: BrokerKind::Sim,
+        });
+        assert_eq!(decoded.broker_kind, BrokerKind::Nt8);
     }
 }

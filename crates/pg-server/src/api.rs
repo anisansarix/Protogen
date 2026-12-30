@@ -16,6 +16,12 @@ pub const INITIAL_MIGRATION_SQL: &str = include_str!("../migrations/0001_init.sq
 /// Embedded SQLite v2 platform migration script (idempotent upgrade).
 pub const MIGRATION_V2_SQL: &str = include_str!("../migrations/0002_platform_v1.sql");
 
+/// Embedded SQLite v3 Lucid Futures migration script (version-tracked single-apply).
+pub const MIGRATION_V3_SQL: &str = include_str!("../migrations/0003_lucid_futures.sql");
+
+/// Schema version recorded when [`MIGRATION_V3_SQL`] has been applied.
+pub const MIGRATION_V3_VERSION: i64 = 3;
+
 /// Canonical route manifest served to the browser-first Operating Center (`ui/`).
 pub const API_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/v1/health"),

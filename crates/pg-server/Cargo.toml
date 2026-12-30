@@ -15,6 +15,7 @@ pg-data.workspace = true
 pg-engine.workspace = true
 pg-mcp.workspace = true
 pg-mt5-bridge.workspace = true
+pg-nt8-bridge.workspace = true
 pg-risk.workspace = true
 pg-strategy.workspace = true
 rusqlite.workspace = true

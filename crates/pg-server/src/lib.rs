@@ -6,6 +6,7 @@
 pub mod api;
 pub mod bridge_task;
 pub mod compliance_view;
+pub mod nt8_bridge_task;
 pub mod routes;
 pub mod sqlite_store;
 pub mod state;
@@ -13,10 +14,14 @@ pub mod store_v2;
 
 pub use api::{
     validate_loopback_bind, ApiEnvelope, HealthDto, KillSwitchRequest, ServerError, API_ROUTES,
-    DEFAULT_BIND_HOST, DEFAULT_PORT, INITIAL_MIGRATION_SQL, MIGRATION_V2_SQL,
+    DEFAULT_BIND_HOST, DEFAULT_PORT, INITIAL_MIGRATION_SQL, MIGRATION_V2_SQL, MIGRATION_V3_SQL,
+    MIGRATION_V3_VERSION,
 };
 pub use bridge_task::{spawn_demo_bridge_loop, BridgeRunnerConfig};
 pub use compliance_view::{build_compliance_summary, AccountComplianceSummaryDto};
+pub use nt8_bridge_task::{
+    run_nt8_port_session, spawn_nt8_bridge_loop, spawn_sim_replay_loop, Nt8RunnerConfig,
+};
 pub use routes::build_router;
 pub use sqlite_store::{SqliteStateStore, StoredAccountRecord};
 pub use state::{AppState, ServerEvent};

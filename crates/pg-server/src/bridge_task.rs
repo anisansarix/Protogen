@@ -307,6 +307,8 @@ fn run_connected_session(
                         quote_currency: pi.quote_currency,
                         direction: p.direction,
                         risk_pct: dec!(0.0025),
+                        correlation_group: None,
+                        micro_equivalent_count: 0,
                     })
                 })
                 .collect();
@@ -418,6 +420,11 @@ fn run_connected_session(
                             status: status.to_owned(),
                             skip_reason,
                             created_at_utc: now_utc.to_rfc3339(),
+                            fees_usd: ticket.estimated_rt_fees_usd.to_string(),
+                            hold_duration_secs: 0,
+                            correlation_group: ticket
+                                .correlation_group
+                                .map(|g| g.as_str().to_owned()),
                         });
                     }
                     state.emit(
@@ -513,6 +520,7 @@ fn persist_snapshot(state: &AppState, cfg: &BridgeRunnerConfig, rt: &LiveRuntime
             server_tz: cfg.server_tz.clone(),
             open_positions_json: open_json,
             symbol_specs_json: specs_json,
+            broker_kind: "mt5".to_owned(),
         });
     }
 }
@@ -531,6 +539,7 @@ fn mark_disconnected(state: &AppState, account_id: &str, reason: &str) {
             server_tz: String::new(),
             open_positions_json: "[]".to_owned(),
             symbol_specs_json: "[]".to_owned(),
+            broker_kind: "mt5".to_owned(),
         });
         let _ = store.log_audit_now(account_id, "bridge_disconnected", reason);
     }

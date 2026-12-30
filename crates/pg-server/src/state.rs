@@ -96,29 +96,36 @@ impl AppState {
         self.config_dir.join("news").join("calendar.json")
     }
 
-    /// Seeds the default FundingPips Zero $25K demo account when SQLite is empty.
+    /// Explicitly seeds an account and initializes its qualifying-day threshold and
+    /// compliance state from its linked `PropFirmProfile`.
+    pub fn seed_account(&self, record: StoredAccountRecord) -> Result<(), String> {
+        let profile = self.load_firm_profile(&record.firm_profile_id)?;
+        let init = record
+            .initial_balance
+            .parse::<Decimal>()
+            .unwrap_or(profile.initial_balance);
+        let threshold = qualifying_threshold_usd(&profile, init);
+
+        let mut store = self
+            .store
+            .lock()
+            .map_err(|_| "store lock poisoned".to_owned())?;
+        store.upsert_account(&record)?;
+        store.register_qualifying_threshold(&record.id, threshold);
+        if store.load_compliance_state(&record.id)?.is_none() {
+            let state = AccountComplianceState::new(&record.id, &profile, Utc::now())
+                .map_err(|err| err.to_string())?;
+            store.save_compliance_state_with_threshold(&state, Some(threshold))?;
+        }
+        Ok(())
+    }
+
+    /// Hydrates qualifying-day thresholds and missing compliance state rows for
+    /// accounts already persisted in SQLite. Does not silently seed any default firm.
     pub fn seed_defaults(&self) {
         let Ok(mut store) = self.store.lock() else {
             return;
         };
-        let default_id = "fp_zero_25k_demo";
-        if let Ok(accounts) = store.list_accounts() {
-            if accounts.is_empty() {
-                let _ = store.upsert_account(&StoredAccountRecord {
-                    id: default_id.to_owned(),
-                    name: "FundingPips Zero $25K".to_owned(),
-                    firm: "FundingPips".to_owned(),
-                    program_type: "instant".to_owned(),
-                    firm_profile_id: "fundingpips_zero_25k".to_owned(),
-                    execution_mode: "demo".to_owned(),
-                    mt5_login: 0,
-                    mt5_server: "FundingPips-Demo".to_owned(),
-                    reset_timezone: "Etc/GMT-3".to_owned(),
-                    initial_balance: "25000.00".to_owned(),
-                });
-            }
-        }
-        // Register exact qualifying-day thresholds for all existing accounts.
         if let Ok(accounts) = store.list_accounts() {
             for acc in accounts {
                 if let Ok(profile) = self.load_firm_profile(&acc.firm_profile_id) {
@@ -126,15 +133,14 @@ impl AppState {
                         .initial_balance
                         .parse::<Decimal>()
                         .unwrap_or(profile.initial_balance);
-                    store.register_qualifying_threshold(&acc.id, init * profile.min_day_profit_pct);
+                    let threshold = qualifying_threshold_usd(&profile, init);
+                    store.register_qualifying_threshold(&acc.id, threshold);
                     if let Ok(None) = store.load_compliance_state(&acc.id) {
                         if let Ok(state) =
                             AccountComplianceState::new(&acc.id, &profile, Utc::now())
                         {
-                            let _ = store.save_compliance_state_with_threshold(
-                                &state,
-                                Some(init * profile.min_day_profit_pct),
-                            );
+                            let _ =
+                                store.save_compliance_state_with_threshold(&state, Some(threshold));
                         }
                     }
                 }
@@ -146,5 +152,15 @@ impl AppState {
     #[must_use]
     pub fn ui_dist_dir() -> PathBuf {
         Path::new("ui/dist").to_path_buf()
+    }
+}
+
+/// Computes the exact minimum qualifying/winning day threshold in USD for a profile.
+#[must_use]
+pub fn qualifying_threshold_usd(profile: &PropFirmProfile, initial_balance: Decimal) -> Decimal {
+    if let Some(pr) = &profile.payout_rule {
+        pr.min_winning_day_usd
+    } else {
+        initial_balance * profile.min_day_profit_pct
     }
 }

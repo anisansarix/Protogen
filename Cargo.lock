@@ -760,8 +760,10 @@ dependencies = [
  "pg-core",
  "pg-data",
  "pg-mt5-bridge",
+ "pg-nt8-bridge",
  "pg-risk",
  "pg-strategy",
+ "proptest",
  "rust_decimal",
  "rust_decimal_macros",
  "serde",
@@ -803,6 +805,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pg-nt8-bridge"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "pg-core",
+ "proptest",
+ "rust_decimal",
+ "rust_decimal_macros",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "pg-risk"
 version = "0.1.0"
 dependencies = [
@@ -829,6 +845,7 @@ dependencies = [
  "pg-engine",
  "pg-mcp",
  "pg-mt5-bridge",
+ "pg-nt8-bridge",
  "pg-risk",
  "pg-strategy",
  "rusqlite",

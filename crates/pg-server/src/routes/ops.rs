@@ -155,9 +155,24 @@ pub async fn get_audit_log(State(state): State<AppState>, Query(q): Query<AuditQ
     }
 }
 
+/// Query params for `POST /api/v1/ops/export-brief`.
+#[derive(Debug, Default, Deserialize)]
+pub struct ExportBriefQuery {
+    /// Target account ID (required when multiple accounts are configured).
+    pub account_id: Option<String>,
+}
+
 /// `POST /api/v1/ops/export-brief`
-pub async fn export_brief(State(state): State<AppState>) -> Response {
-    let first_id = {
+pub async fn export_brief(
+    State(state): State<AppState>,
+    q: Option<Query<ExportBriefQuery>>,
+) -> Response {
+    let requested_id = q
+        .and_then(|Query(params)| params.account_id)
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+
+    let target_id = {
         let Ok(store) = state.store.lock() else {
             return err_response(StatusCode::INTERNAL_SERVER_ERROR, "store lock poisoned");
         };
@@ -165,13 +180,22 @@ pub async fn export_brief(State(state): State<AppState>) -> Response {
             Ok(a) => a,
             Err(err) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, err),
         };
-        match accounts.first() {
-            Some(a) => a.id.clone(),
-            None => return err_response(StatusCode::NOT_FOUND, "no account configured"),
+        match requested_id {
+            Some(id) => id,
+            None => match accounts.as_slice() {
+                [] => return err_response(StatusCode::NOT_FOUND, "no account configured"),
+                [only] => only.id.clone(),
+                _ => {
+                    return err_response(
+                        StatusCode::BAD_REQUEST,
+                        "account_id is required when multiple accounts exist",
+                    );
+                }
+            },
         }
     };
 
-    let summary = match load_summary(&state, &first_id) {
+    let summary = match load_summary(&state, &target_id) {
         Ok(s) => s,
         Err((status, msg)) => return err_response(status, msg),
     };
@@ -193,7 +217,25 @@ pub async fn export_brief(State(state): State<AppState>) -> Response {
         daily_profit_locked: summary.daily_profit_locked,
         qualifying_days: summary.qualifying_days,
         required_qualifying_days: summary.required_qualifying_days,
+        eod_balance_hwm_usd: summary.eod_balance_hwm,
+        mll_locked_at_usd: summary.mll_locked_at_usd,
+        active_daily_loss_limit_usd: summary.active_daily_loss_limit_usd,
+        soft_dll_tripped: summary.soft_dll_tripped,
+        in_entry_halt_window: summary.in_entry_halt_window,
+        in_force_flat_window: summary.in_force_flat_window,
+        seconds_until_flat_cutoff: summary.seconds_until_flat_cutoff,
+        consistency_enabled: summary.consistency_enabled,
+        lifetime_best_day_share_pct: summary.lifetime_best_day_share_pct,
+        payout_buffer_met: summary.payout_buffer_met,
+        withdrawable_payout_usd: summary.withdrawable_payout_usd,
+        payout_count: summary.payout_count,
+        eval_passed: summary.eval_passed,
+        microscalp_profit_share_pct: summary.microscalp_profit_share_pct,
+        microscalp_halt_latched: summary.microscalp_halt_latched,
+        days_until_inactivity_deletion: summary.days_until_inactivity_deletion,
+        scaling_cap_micros: summary.scaling_cap_micros,
         net_exposure: summary.net_exposure,
+        correlation_exposure: summary.correlation_exposure,
         upcoming_news: Vec::new(),
         alerts: summary.block_reasons,
     };
@@ -203,14 +245,14 @@ pub async fn export_brief(State(state): State<AppState>) -> Response {
     }
     if let Ok(mut store) = state.store.lock() {
         let _ = store.log_audit_now(
-            &first_id,
+            &target_id,
             "daily_brief_exported",
             "wrote ops/snapshots/daily_brief.{json,md}",
         );
     }
     state.emit(
         "brief",
-        Some(&first_id),
+        Some(&target_id),
         serde_json::json!({ "generated_at_utc": now.to_rfc3339() }),
     );
     ok_response(serde_json::json!({

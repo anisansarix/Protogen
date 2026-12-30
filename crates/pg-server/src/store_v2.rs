@@ -28,6 +28,10 @@ pub struct KillSwitchState {
     pub updated_at_utc: String,
 }
 
+fn default_zero_money() -> String {
+    "0.00".to_owned()
+}
+
 /// Persisted signal ticket row.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredTicketRecord {
@@ -63,6 +67,15 @@ pub struct StoredTicketRecord {
     pub skip_reason: Option<String>,
     /// Created UTC RFC-3339 timestamp.
     pub created_at_utc: String,
+    /// Estimated exchange/clearing/NFA fees in USD (decimal string).
+    #[serde(default = "default_zero_money")]
+    pub fees_usd: String,
+    /// Hold duration in seconds (0 for unexecuted tickets).
+    #[serde(default)]
+    pub hold_duration_secs: i64,
+    /// Optional correlation group identifier (`us_equity_index`, `metals`, ...).
+    #[serde(default)]
+    pub correlation_group: Option<String>,
 }
 
 /// Persisted executed/closed trade record.
@@ -108,6 +121,15 @@ pub struct StoredTradeRecord {
     pub opened_at_utc: String,
     /// Optional close UTC timestamp.
     pub closed_at_utc: Option<String>,
+    /// Exchange/clearing/NFA fees in USD (decimal string).
+    #[serde(default = "default_zero_money")]
+    pub fees_usd: String,
+    /// Position hold duration in seconds.
+    #[serde(default)]
+    pub hold_duration_secs: i64,
+    /// Optional correlation group identifier (`us_equity_index`, `metals`, ...).
+    #[serde(default)]
+    pub correlation_group: Option<String>,
 }
 
 /// Aggregated attribution row returned by `GET /api/v1/attribution`.
@@ -163,7 +185,7 @@ pub struct StoredBacktestRun {
     pub created_at_utc: String,
 }
 
-/// Persisted MT5 bridge runtime snapshot.
+/// Persisted bridge runtime snapshot (`mt5`, `nt8`, or `sim`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BridgeSnapshotRecord {
     /// Account ID.
@@ -172,11 +194,11 @@ pub struct BridgeSnapshotRecord {
     pub connected: bool,
     /// Last heartbeat UTC timestamp.
     pub last_heartbeat_utc: Option<String>,
-    /// MT5 account login.
+    /// MT5 account login (0 for non-MT5 bridges).
     pub mt5_login: i64,
-    /// MT5 server name.
+    /// MT5 server name or bound NT8/sim account label.
     pub mt5_server: String,
-    /// Trade mode (`demo`, `real`, `unknown`).
+    /// Trade mode (`demo`, `sim`, `real`, `unknown`).
     pub trade_mode: String,
     /// Reported balance USD string.
     pub balance: String,
@@ -188,6 +210,13 @@ pub struct BridgeSnapshotRecord {
     pub open_positions_json: String,
     /// JSON array of broker symbol specs.
     pub symbol_specs_json: String,
+    /// Execution bridge backend kind (`"mt5"`, `"nt8"`, or `"sim"`).
+    #[serde(default = "default_snapshot_broker_kind")]
+    pub broker_kind: String,
+}
+
+fn default_snapshot_broker_kind() -> String {
+    "mt5".to_owned()
 }
 
 /// Audit log row returned to Ops UI.
@@ -278,11 +307,15 @@ impl SqliteStateStore {
                     id, account_id, strategy_id, symbol, direction, magic_number,
                     entry_price, stop_loss, take_profit, final_lot_size,
                     loss_per_lot_usd, actual_risk_usd, actual_risk_pct,
-                    status, skip_reason, created_at_utc
-                 ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)
+                    status, skip_reason, created_at_utc,
+                    fees_usd, hold_duration_secs, correlation_group
+                 ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)
                  ON CONFLICT(id) DO UPDATE SET
                     status = excluded.status,
-                    skip_reason = excluded.skip_reason",
+                    skip_reason = excluded.skip_reason,
+                    fees_usd = excluded.fees_usd,
+                    hold_duration_secs = excluded.hold_duration_secs,
+                    correlation_group = excluded.correlation_group",
                 params![
                     t.id,
                     t.account_id,
@@ -299,7 +332,10 @@ impl SqliteStateStore {
                     t.actual_risk_pct,
                     t.status,
                     t.skip_reason,
-                    t.created_at_utc
+                    t.created_at_utc,
+                    t.fees_usd,
+                    t.hold_duration_secs,
+                    t.correlation_group,
                 ],
             )
             .map_err(|err| err.to_string())?;
@@ -317,7 +353,8 @@ impl SqliteStateStore {
                 "SELECT id, account_id, strategy_id, symbol, direction, magic_number,
                         entry_price, stop_loss, take_profit, final_lot_size,
                         loss_per_lot_usd, actual_risk_usd, actual_risk_pct,
-                        status, skip_reason, created_at_utc
+                        status, skip_reason, created_at_utc,
+                        fees_usd, hold_duration_secs, correlation_group
                  FROM signal_tickets
                  WHERE (?1 IS NULL OR account_id = ?1)
                  ORDER BY created_at_utc DESC
@@ -343,6 +380,9 @@ impl SqliteStateStore {
                     status: r.get(13)?,
                     skip_reason: r.get(14)?,
                     created_at_utc: r.get(15)?,
+                    fees_usd: r.get(16)?,
+                    hold_duration_secs: r.get(17)?,
+                    correlation_group: r.get(18)?,
                 })
             })
             .map_err(|err| err.to_string())?;
@@ -378,8 +418,9 @@ impl SqliteStateStore {
                     id, account_id, strategy_id, symbol, direction, magic_number,
                     lot_size, intended_entry, actual_fill, exit_price,
                     slippage_pips, spread_points, gross_pnl_usd, commission_usd,
-                    swap_usd, net_pnl_usd, r_multiple, session, opened_at_utc, closed_at_utc
-                 ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)
+                    swap_usd, net_pnl_usd, r_multiple, session, opened_at_utc, closed_at_utc,
+                    fees_usd, hold_duration_secs, correlation_group
+                 ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)
                  ON CONFLICT(id) DO UPDATE SET
                     exit_price = excluded.exit_price,
                     gross_pnl_usd = excluded.gross_pnl_usd,
@@ -387,7 +428,10 @@ impl SqliteStateStore {
                     swap_usd = excluded.swap_usd,
                     net_pnl_usd = excluded.net_pnl_usd,
                     r_multiple = excluded.r_multiple,
-                    closed_at_utc = excluded.closed_at_utc",
+                    closed_at_utc = excluded.closed_at_utc,
+                    fees_usd = excluded.fees_usd,
+                    hold_duration_secs = excluded.hold_duration_secs,
+                    correlation_group = excluded.correlation_group",
                 params![
                     tr.id,
                     tr.account_id,
@@ -408,7 +452,10 @@ impl SqliteStateStore {
                     tr.r_multiple,
                     tr.session,
                     tr.opened_at_utc,
-                    tr.closed_at_utc
+                    tr.closed_at_utc,
+                    tr.fees_usd,
+                    tr.hold_duration_secs,
+                    tr.correlation_group,
                 ],
             )
             .map_err(|err| err.to_string())?;
@@ -428,7 +475,8 @@ impl SqliteStateStore {
                 "SELECT id, account_id, strategy_id, symbol, direction, magic_number,
                         lot_size, intended_entry, actual_fill, exit_price,
                         slippage_pips, spread_points, gross_pnl_usd, commission_usd,
-                        swap_usd, net_pnl_usd, r_multiple, session, opened_at_utc, closed_at_utc
+                        swap_usd, net_pnl_usd, r_multiple, session, opened_at_utc, closed_at_utc,
+                        fees_usd, hold_duration_secs, correlation_group
                  FROM trades
                  WHERE (?1 IS NULL OR account_id = ?1)
                    AND (?2 IS NULL OR opened_at_utc >= ?2)
@@ -459,6 +507,9 @@ impl SqliteStateStore {
                     session: r.get(17)?,
                     opened_at_utc: r.get(18)?,
                     closed_at_utc: r.get(19)?,
+                    fees_usd: r.get(20)?,
+                    hold_duration_secs: r.get(21)?,
+                    correlation_group: r.get(22)?,
                 })
             })
             .map_err(|err| err.to_string())?;
@@ -690,14 +741,20 @@ impl SqliteStateStore {
         Ok(out)
     }
 
-    /// Saves the latest MT5 bridge snapshot.
+    /// Saves the latest bridge snapshot (`mt5`, `nt8`, or `sim`).
     pub fn save_bridge_snapshot(&mut self, snap: &BridgeSnapshotRecord) -> Result<(), String> {
+        let bk = if snap.broker_kind.trim().is_empty() {
+            "mt5"
+        } else {
+            snap.broker_kind.trim()
+        };
         self.conn
             .execute(
                 "INSERT INTO bridge_snapshots (
                     account_id, connected, last_heartbeat_utc, mt5_login, mt5_server,
-                    trade_mode, balance, equity, server_tz, open_positions_json, symbol_specs_json
-                 ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+                    trade_mode, balance, equity, server_tz, open_positions_json,
+                    symbol_specs_json, broker_kind
+                 ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
                  ON CONFLICT(account_id) DO UPDATE SET
                     connected = excluded.connected,
                     last_heartbeat_utc = excluded.last_heartbeat_utc,
@@ -708,7 +765,8 @@ impl SqliteStateStore {
                     equity = excluded.equity,
                     server_tz = excluded.server_tz,
                     open_positions_json = excluded.open_positions_json,
-                    symbol_specs_json = excluded.symbol_specs_json",
+                    symbol_specs_json = excluded.symbol_specs_json,
+                    broker_kind = excluded.broker_kind",
                 params![
                     snap.account_id,
                     i64::from(snap.connected),
@@ -720,14 +778,15 @@ impl SqliteStateStore {
                     snap.equity,
                     snap.server_tz,
                     snap.open_positions_json,
-                    snap.symbol_specs_json
+                    snap.symbol_specs_json,
+                    bk
                 ],
             )
             .map_err(|err| err.to_string())?;
         Ok(())
     }
 
-    /// Loads the latest MT5 bridge snapshot for an account.
+    /// Loads the latest bridge snapshot for an account.
     pub fn load_bridge_snapshot(
         &self,
         account_id: &str,
@@ -735,7 +794,8 @@ impl SqliteStateStore {
         self.conn
             .query_row(
                 "SELECT account_id, connected, last_heartbeat_utc, mt5_login, mt5_server,
-                        trade_mode, balance, equity, server_tz, open_positions_json, symbol_specs_json
+                        trade_mode, balance, equity, server_tz, open_positions_json,
+                        symbol_specs_json, broker_kind
                  FROM bridge_snapshots WHERE account_id = ?1",
                 params![account_id],
                 |r| {
@@ -751,6 +811,7 @@ impl SqliteStateStore {
                         server_tz: r.get(8)?,
                         open_positions_json: r.get(9)?,
                         symbol_specs_json: r.get(10)?,
+                        broker_kind: r.get(11)?,
                     })
                 },
             )
