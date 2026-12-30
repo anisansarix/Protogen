@@ -4,7 +4,7 @@
 //!
 //! Usage:
 //!   pg-server [--db data/protogen.db] [--host 127.0.0.1] [--port 8787] [--serve-ui]
-//!             [--bridge-port 19090] [--strategy donchian_trend] [--tf H4]
+//!             [--bridge-port 19090 --account-id <id>] [--strategy donchian_trend] [--tf H4]
 //!             [--symbols USDJPY,EURJPY,GBPJPY,XAUUSD] [--server-tz Europe/Athens]
 //!             [--mt5-login 0] [--mt5-server ""]
 
@@ -24,6 +24,7 @@ async fn main() {
     let mut port = DEFAULT_PORT;
     let mut serve_ui = false;
     let mut bridge_port: Option<u16> = None;
+    let mut account_id: Option<String> = None;
     let mut strategy_id = String::from("donchian_trend");
     let mut timeframe = String::from("H4");
     let mut server_tz = String::from("Europe/Athens");
@@ -59,6 +60,13 @@ async fn main() {
             }
             "--bridge-port" if i + 1 < args.len() => {
                 bridge_port = args[i + 1].parse::<u16>().ok();
+                i += 2;
+            }
+            "--account-id" if i + 1 < args.len() => {
+                let raw = args[i + 1].trim();
+                if !raw.is_empty() {
+                    account_id = Some(raw.to_owned());
+                }
                 i += 2;
             }
             "--strategy" if i + 1 < args.len() => {
@@ -115,11 +123,15 @@ async fn main() {
     state.seed_defaults();
 
     if let Some(b_port) = bridge_port {
+        let Some(explicit_account_id) = account_id else {
+            eprintln!("refused to start bridge: --account-id <id> is required with --bridge-port");
+            std::process::exit(1);
+        };
         spawn_demo_bridge_loop(
             state.clone(),
             BridgeRunnerConfig {
                 port: b_port,
-                account_id: "fp_zero_25k_demo".to_owned(),
+                account_id: explicit_account_id,
                 expected_login: mt5_login,
                 expected_server: mt5_server,
                 server_tz,

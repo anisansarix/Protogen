@@ -28,6 +28,10 @@ pub struct KillSwitchState {
     pub updated_at_utc: String,
 }
 
+fn default_zero_money() -> String {
+    "0.00".to_owned()
+}
+
 /// Persisted signal ticket row.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredTicketRecord {
@@ -63,6 +67,15 @@ pub struct StoredTicketRecord {
     pub skip_reason: Option<String>,
     /// Created UTC RFC-3339 timestamp.
     pub created_at_utc: String,
+    /// Estimated exchange/clearing/NFA fees in USD (decimal string).
+    #[serde(default = "default_zero_money")]
+    pub fees_usd: String,
+    /// Hold duration in seconds (0 for unexecuted tickets).
+    #[serde(default)]
+    pub hold_duration_secs: i64,
+    /// Optional correlation group identifier (`us_equity_index`, `metals`, ...).
+    #[serde(default)]
+    pub correlation_group: Option<String>,
 }
 
 /// Persisted executed/closed trade record.
@@ -108,6 +121,15 @@ pub struct StoredTradeRecord {
     pub opened_at_utc: String,
     /// Optional close UTC timestamp.
     pub closed_at_utc: Option<String>,
+    /// Exchange/clearing/NFA fees in USD (decimal string).
+    #[serde(default = "default_zero_money")]
+    pub fees_usd: String,
+    /// Position hold duration in seconds.
+    #[serde(default)]
+    pub hold_duration_secs: i64,
+    /// Optional correlation group identifier (`us_equity_index`, `metals`, ...).
+    #[serde(default)]
+    pub correlation_group: Option<String>,
 }
 
 /// Aggregated attribution row returned by `GET /api/v1/attribution`.
@@ -278,11 +300,15 @@ impl SqliteStateStore {
                     id, account_id, strategy_id, symbol, direction, magic_number,
                     entry_price, stop_loss, take_profit, final_lot_size,
                     loss_per_lot_usd, actual_risk_usd, actual_risk_pct,
-                    status, skip_reason, created_at_utc
-                 ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)
+                    status, skip_reason, created_at_utc,
+                    fees_usd, hold_duration_secs, correlation_group
+                 ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)
                  ON CONFLICT(id) DO UPDATE SET
                     status = excluded.status,
-                    skip_reason = excluded.skip_reason",
+                    skip_reason = excluded.skip_reason,
+                    fees_usd = excluded.fees_usd,
+                    hold_duration_secs = excluded.hold_duration_secs,
+                    correlation_group = excluded.correlation_group",
                 params![
                     t.id,
                     t.account_id,
@@ -299,7 +325,10 @@ impl SqliteStateStore {
                     t.actual_risk_pct,
                     t.status,
                     t.skip_reason,
-                    t.created_at_utc
+                    t.created_at_utc,
+                    t.fees_usd,
+                    t.hold_duration_secs,
+                    t.correlation_group,
                 ],
             )
             .map_err(|err| err.to_string())?;
@@ -317,7 +346,8 @@ impl SqliteStateStore {
                 "SELECT id, account_id, strategy_id, symbol, direction, magic_number,
                         entry_price, stop_loss, take_profit, final_lot_size,
                         loss_per_lot_usd, actual_risk_usd, actual_risk_pct,
-                        status, skip_reason, created_at_utc
+                        status, skip_reason, created_at_utc,
+                        fees_usd, hold_duration_secs, correlation_group
                  FROM signal_tickets
                  WHERE (?1 IS NULL OR account_id = ?1)
                  ORDER BY created_at_utc DESC
@@ -343,6 +373,9 @@ impl SqliteStateStore {
                     status: r.get(13)?,
                     skip_reason: r.get(14)?,
                     created_at_utc: r.get(15)?,
+                    fees_usd: r.get(16)?,
+                    hold_duration_secs: r.get(17)?,
+                    correlation_group: r.get(18)?,
                 })
             })
             .map_err(|err| err.to_string())?;
@@ -378,8 +411,9 @@ impl SqliteStateStore {
                     id, account_id, strategy_id, symbol, direction, magic_number,
                     lot_size, intended_entry, actual_fill, exit_price,
                     slippage_pips, spread_points, gross_pnl_usd, commission_usd,
-                    swap_usd, net_pnl_usd, r_multiple, session, opened_at_utc, closed_at_utc
-                 ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)
+                    swap_usd, net_pnl_usd, r_multiple, session, opened_at_utc, closed_at_utc,
+                    fees_usd, hold_duration_secs, correlation_group
+                 ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)
                  ON CONFLICT(id) DO UPDATE SET
                     exit_price = excluded.exit_price,
                     gross_pnl_usd = excluded.gross_pnl_usd,
@@ -387,7 +421,10 @@ impl SqliteStateStore {
                     swap_usd = excluded.swap_usd,
                     net_pnl_usd = excluded.net_pnl_usd,
                     r_multiple = excluded.r_multiple,
-                    closed_at_utc = excluded.closed_at_utc",
+                    closed_at_utc = excluded.closed_at_utc,
+                    fees_usd = excluded.fees_usd,
+                    hold_duration_secs = excluded.hold_duration_secs,
+                    correlation_group = excluded.correlation_group",
                 params![
                     tr.id,
                     tr.account_id,
@@ -408,7 +445,10 @@ impl SqliteStateStore {
                     tr.r_multiple,
                     tr.session,
                     tr.opened_at_utc,
-                    tr.closed_at_utc
+                    tr.closed_at_utc,
+                    tr.fees_usd,
+                    tr.hold_duration_secs,
+                    tr.correlation_group,
                 ],
             )
             .map_err(|err| err.to_string())?;
@@ -428,7 +468,8 @@ impl SqliteStateStore {
                 "SELECT id, account_id, strategy_id, symbol, direction, magic_number,
                         lot_size, intended_entry, actual_fill, exit_price,
                         slippage_pips, spread_points, gross_pnl_usd, commission_usd,
-                        swap_usd, net_pnl_usd, r_multiple, session, opened_at_utc, closed_at_utc
+                        swap_usd, net_pnl_usd, r_multiple, session, opened_at_utc, closed_at_utc,
+                        fees_usd, hold_duration_secs, correlation_group
                  FROM trades
                  WHERE (?1 IS NULL OR account_id = ?1)
                    AND (?2 IS NULL OR opened_at_utc >= ?2)
@@ -459,6 +500,9 @@ impl SqliteStateStore {
                     session: r.get(17)?,
                     opened_at_utc: r.get(18)?,
                     closed_at_utc: r.get(19)?,
+                    fees_usd: r.get(20)?,
+                    hold_duration_secs: r.get(21)?,
+                    correlation_group: r.get(22)?,
                 })
             })
             .map_err(|err| err.to_string())?;
