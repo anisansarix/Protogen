@@ -30,6 +30,12 @@ pub struct Nt8ReconciliationSnapshot {
 /// Actionable reconciliation summary produced on startup or reconnect.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Nt8ReconciliationReport {
+    /// Account cash balance in USD reported by the broker snapshot.
+    #[serde(default)]
+    pub balance: Decimal,
+    /// Account net liquidation / equity in USD reported by the broker snapshot.
+    #[serde(default)]
+    pub equity: Decimal,
     /// Open positions managed by ProtoGen (`!pos.is_manual()`).
     pub managed_positions: Vec<Nt8Position>,
     /// Manual open positions (`pos.is_manual()`) excluded from automated order edits.
@@ -105,6 +111,8 @@ pub fn reconcile_startup_state(snapshot: &Nt8ReconciliationSnapshot) -> Nt8Recon
     let safe_to_resume_entries = unprotected_ids.is_empty() && anti_hedge_violations.is_empty();
 
     Nt8ReconciliationReport {
+        balance: snapshot.balance,
+        equity: snapshot.equity,
         managed_positions,
         manual_positions,
         unprotected_ids,

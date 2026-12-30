@@ -25,14 +25,12 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use pg_compliance::DEFAULT_MAX_NEWS_AGE_HOURS;
-use pg_core::{
-    decimal::round_money, BrokerKind, Currency, Direction, FuturesInstrumentConfig, OpenPosition,
-};
+use pg_core::{BrokerKind, Currency, Direction, FuturesInstrumentConfig, OpenPosition};
 use pg_data::Timeframe;
 use pg_engine::{
     AccountOrchestrator, CrossAccountCoordinator, EngineOrderAction, ExecutionEvent, ExecutionPort,
-    FuturesBarStepInput, Nt8ExecutionAdapter, PortBrokerFill, PortBrokerPosition, SimExecutionPort,
-    SimPortConfig, StateStore,
+    FuturesBarStepInput, InFlightOrder, Nt8ExecutionAdapter, PortBrokerFill, PortBrokerPosition,
+    SimExecutionPort, SimPortConfig, StateStore,
 };
 use pg_nt8_bridge::{verify_loopback_host, Nt8BridgeClient, Nt8HandshakePolicy};
 use pg_strategy::{FuturesStrategy, PositionSyncState};
@@ -42,6 +40,8 @@ use rust_decimal_macros::dec;
 use crate::routes::quant::build_builtin_futures_strategy;
 use crate::state::AppState;
 use crate::store_v2::{BridgeSnapshotRecord, StoredTicketRecord, StoredTradeRecord};
+
+const MAX_BROKER_STATE_AGE_SECS: i64 = 30;
 
 /// Launch options for the embedded NT8 / Sim futures bridge loop.
 #[derive(Debug, Clone)]
@@ -295,12 +295,18 @@ pub fn run_nt8_port_session<P: ExecutionPort>(
         coordinator.mark_disconnected(&cfg.account_id, "reconciliation halted: unsafe positions");
     }
 
-    let mut balance = profile.initial_balance + report.net_realized_pnl_usd;
-    let mut equity = balance
-        + open_positions
-            .iter()
-            .map(|p| p.unrealized_pnl_usd)
-            .sum::<Decimal>();
+    let mut balance = report
+        .balance
+        .unwrap_or(profile.initial_balance + report.net_realized_pnl_usd);
+    let mut equity = report.equity.unwrap_or_else(|| {
+        balance
+            + open_positions
+                .iter()
+                .map(|p| p.unrealized_pnl_usd)
+                .sum::<Decimal>()
+    });
+    let mut last_reconcile_utc: Option<DateTime<Utc>> = Some(now_reconcile);
+    let mut in_flight_orders: BTreeMap<String, InFlightOrder> = BTreeMap::new();
     persist_port_snapshot(
         state,
         cfg,
@@ -364,20 +370,27 @@ pub fn run_nt8_port_session<P: ExecutionPort>(
         })?;
         for ev in events {
             match ev {
-                ExecutionEvent::Heartbeat { at_utc } => {
+                ExecutionEvent::Heartbeat {
+                    at_utc,
+                    balance: hb_bal,
+                    equity: hb_eq,
+                } => {
+                    if let Some(b) = hb_bal {
+                        balance = b;
+                    }
+                    if let Some(e) = hb_eq {
+                        equity = e;
+                    }
                     coordinator.record_heartbeat(&cfg.account_id, at_utc);
                 }
                 ExecutionEvent::Fill(fill) => {
-                    balance = round_money(balance + fill.net_pnl_usd());
-                    equity = balance
-                        + open_positions
-                            .iter()
-                            .map(|p| p.unrealized_pnl_usd)
-                            .sum::<Decimal>();
                     let inst_opt = instruments.get(&fill.symbol.to_ascii_uppercase());
                     persist_fill_and_compliance(state, &mut orch, &fill, inst_opt)?;
                     open_positions.retain(|p| {
                         !(p.symbol.eq_ignore_ascii_case(&fill.symbol) && p.tag == fill.tag)
+                    });
+                    in_flight_orders.retain(|sym_up, pending| {
+                        !(sym_up.eq_ignore_ascii_case(&fill.symbol) && pending.tag == fill.tag)
                     });
                     orch.release_contract_owner(&fill.symbol, &fill.tag);
                     if let Ok(mut store) = state.store.lock() {
@@ -416,6 +429,21 @@ pub fn run_nt8_port_session<P: ExecutionPort>(
             }
         }
 
+        // Refresh authoritative broker positions, balance, and equity every cycle.
+        refresh_port_state(
+            state,
+            cfg,
+            port,
+            &mut orch,
+            coordinator,
+            &mut open_positions,
+            &mut balance,
+            &mut equity,
+            &mut last_reconcile_utc,
+            &mut in_flight_orders,
+            now_utc,
+        );
+
         // Sync persisted kill switch & news status from SQLite.
         let (ks_active, news_status) = {
             let store = state
@@ -439,7 +467,29 @@ pub fn run_nt8_port_session<P: ExecutionPort>(
                 .map_err(|e| e.to_string())?
         };
         for action in timer_actions {
-            execute_engine_action(state, cfg, port, &action, &open_positions, now_utc);
+            execute_engine_action(
+                state,
+                cfg,
+                port,
+                &mut orch,
+                &action,
+                &open_positions,
+                &mut in_flight_orders,
+                now_utc,
+            );
+            refresh_port_state(
+                state,
+                cfg,
+                port,
+                &mut orch,
+                coordinator,
+                &mut open_positions,
+                &mut balance,
+                &mut equity,
+                &mut last_reconcile_utc,
+                &mut in_flight_orders,
+                Utc::now(),
+            );
         }
 
         // Closed-bar evaluation per contract (only when cleanly reconciled).
@@ -544,14 +594,33 @@ pub fn run_nt8_port_session<P: ExecutionPort>(
                     .map_err(|e| e.to_string())?
                 };
 
+                if !outcome.notes.is_empty() {
+                    eprintln!("[nt8] {sym_up} bar notes: {:?}", outcome.notes);
+                }
+
                 if !matches!(outcome.order_action, EngineOrderAction::None) {
                     execute_engine_action(
                         state,
                         cfg,
                         port,
+                        &mut orch,
                         &outcome.order_action,
                         &open_positions,
+                        &mut in_flight_orders,
                         now_utc,
+                    );
+                    refresh_port_state(
+                        state,
+                        cfg,
+                        port,
+                        &mut orch,
+                        coordinator,
+                        &mut open_positions,
+                        &mut balance,
+                        &mut equity,
+                        &mut last_reconcile_utc,
+                        &mut in_flight_orders,
+                        Utc::now(),
                     );
                 }
             }
@@ -586,24 +655,135 @@ pub fn run_nt8_port_session<P: ExecutionPort>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn refresh_port_state<P: ExecutionPort>(
+    state: &AppState,
+    cfg: &Nt8RunnerConfig,
+    port: &mut P,
+    orch: &mut AccountOrchestrator,
+    coordinator: &mut CrossAccountCoordinator,
+    open_positions: &mut Vec<PortBrokerPosition>,
+    balance: &mut Decimal,
+    equity: &mut Decimal,
+    last_reconcile_utc: &mut Option<DateTime<Utc>>,
+    in_flight_orders: &mut BTreeMap<String, InFlightOrder>,
+    now_utc: DateTime<Utc>,
+) {
+    match port.reconcile() {
+        Ok(report) => {
+            let prev_count = open_positions.len();
+            let prev_reconciled = orch.reconciled;
+            *open_positions = report.all_positions();
+            if let Some(bal) = report.balance {
+                *balance = bal;
+            }
+            if let Some(eq) = report.equity {
+                *equity = eq;
+            }
+            *last_reconcile_utc = Some(now_utc);
+            orch.broker_state_error = None;
+            orch.reconciled = report.safe_to_resume_entries;
+
+            // Hydrate single-strategy ownership from fresh broker positions.
+            orch.strategy_owners.clear();
+            for pos in &report.managed_positions {
+                if !pos.tag.trim().is_empty() {
+                    orch.strategy_owners
+                        .insert(pos.symbol.to_ascii_uppercase(), pos.tag.clone());
+                }
+            }
+
+            // Clear in-flight entries once reflected in the broker's open positions snapshot.
+            in_flight_orders.retain(|sym_up, pending| {
+                let seen = open_positions.iter().any(|p| {
+                    p.symbol.eq_ignore_ascii_case(sym_up)
+                        && (p.tag == pending.tag
+                            || pending.broker_order_id.as_deref() == Some(&p.ticket_or_id))
+                });
+                !seen
+            });
+
+            if let Ok(mut store) = state.store.lock() {
+                if prev_count != open_positions.len()
+                    || prev_reconciled != report.safe_to_resume_entries
+                {
+                    let _ = orch.apply_port_reconciliation(&report, &mut *store, now_utc);
+                } else {
+                    let _ = store.save_open_positions(&cfg.account_id, open_positions);
+                }
+            }
+            if report.safe_to_resume_entries {
+                coordinator.update_account(&cfg.account_id, open_positions.clone(), now_utc);
+            } else {
+                coordinator
+                    .mark_disconnected(&cfg.account_id, "reconciliation halted: unsafe positions");
+            }
+        }
+        Err(err) => {
+            orch.broker_state_error = Some(err.clone());
+            coordinator.mark_disconnected(&cfg.account_id, &err);
+            eprintln!("[nt8] broker state refresh failed (new entries blocked): {err}");
+        }
+    }
+
+    let stale = match *last_reconcile_utc {
+        Some(t) => (now_utc - t).num_seconds() > MAX_BROKER_STATE_AGE_SECS,
+        None => true,
+    };
+    if stale && orch.broker_state_error.is_none() {
+        orch.broker_state_error = Some(format!(
+            "broker reconciliation stale (>{MAX_BROKER_STATE_AGE_SECS}s)"
+        ));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn execute_engine_action<P: ExecutionPort>(
     state: &AppState,
     cfg: &Nt8RunnerConfig,
     port: &mut P,
+    orch: &mut AccountOrchestrator,
     action: &EngineOrderAction,
     open_positions: &[PortBrokerPosition],
+    in_flight_orders: &mut BTreeMap<String, InFlightOrder>,
     now_utc: DateTime<Utc>,
 ) {
     match action {
         EngineOrderAction::None => {}
         EngineOrderAction::SubmitEntry { ticket } => {
+            let sym_up = ticket.symbol.to_ascii_uppercase();
+            if in_flight_orders.contains_key(&sym_up) {
+                eprintln!("[nt8] duplicate entry suppressed for {sym_up}: order already in flight");
+                return;
+            }
             let idem_key = format!(
                 "nt8-{}-{}-{}",
                 ticket.symbol,
                 ticket.magic_number,
                 now_utc.timestamp_millis()
             );
+            in_flight_orders.insert(
+                sym_up.clone(),
+                InFlightOrder {
+                    idempotency_key: idem_key.clone(),
+                    symbol: sym_up.clone(),
+                    tag: ticket.strategy_id.clone(),
+                    broker_order_id: None,
+                    submitted_at_utc: now_utc,
+                },
+            );
             let res = port.submit_bracket_entry(ticket);
+            match &res {
+                Ok(pos_id) => {
+                    if let Some(entry) = in_flight_orders.get_mut(&sym_up) {
+                        entry.broker_order_id = Some(pos_id.clone());
+                    }
+                }
+                Err(_) => {
+                    in_flight_orders.remove(&sym_up);
+                    orch.release_contract_owner(&ticket.symbol, &ticket.strategy_id);
+                }
+            }
             if let Ok(mut store) = state.store.lock() {
                 let (status, skip_reason) = match &res {
                     Ok(_) => ("sent_demo", None),
@@ -816,5 +996,7 @@ fn load_futures_instrument(
     let path = PathBuf::from(&state.config_dir)
         .join("futures")
         .join(format!("{root}.toml"));
-    FuturesInstrumentConfig::from_toml_file(&path).map_err(|e| e.to_string())
+    let mut inst = FuturesInstrumentConfig::from_toml_file(&path).map_err(|e| e.to_string())?;
+    inst.symbol = sym;
+    Ok(inst)
 }

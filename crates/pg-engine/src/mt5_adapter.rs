@@ -134,6 +134,8 @@ pub fn mt5_report_to_port_report(
     opened_at_fallback_utc: DateTime<Utc>,
 ) -> PortReconciliationReport {
     PortReconciliationReport {
+        balance: None,
+        equity: None,
         managed_positions: report
             .managed_positions
             .iter()
@@ -217,16 +219,28 @@ impl ExecutionPort for Mt5ExecutionAdapter {
             .map_err(|e| format!("invalid MT5 deals payload: {e}"))?
             .unwrap_or_default();
 
+        let parse_opt_dec = |k: &str| {
+            data.get(k).and_then(|v| {
+                v.as_str()
+                    .and_then(|s| s.parse::<Decimal>().ok())
+                    .or_else(|| v.to_string().parse::<Decimal>().ok())
+            })
+        };
+        let balance = parse_opt_dec("balance");
+        let equity = parse_opt_dec("equity");
         let snapshot = ReconciliationSnapshot {
-            balance: Decimal::ZERO,
-            equity: Decimal::ZERO,
+            balance: balance.unwrap_or(Decimal::ZERO),
+            equity: equity.unwrap_or(Decimal::ZERO),
             positions: positions.clone(),
             deals,
             server_time_raw: String::new(),
         };
         let report = reconcile_startup_state(&snapshot);
         self.cached_positions = positions;
-        Ok(mt5_report_to_port_report(&report, self.fallback_now_utc))
+        let mut out = mt5_report_to_port_report(&report, self.fallback_now_utc);
+        out.balance = balance;
+        out.equity = equity;
+        Ok(out)
     }
 
     fn fetch_symbol_spec(&mut self, symbol: &str) -> Result<LiveSymbolSpec, String> {
@@ -455,11 +469,18 @@ impl ExecutionPort for Mt5ExecutionAdapter {
         for ev in raw_events {
             match ev {
                 BridgeEvent::Heartbeat {
-                    server_time_raw, ..
+                    balance,
+                    equity,
+                    server_time_raw,
+                    ..
                 } => {
                     let at_utc = self.raw_to_utc(&server_time_raw)?;
                     self.fallback_now_utc = at_utc;
-                    out.push(ExecutionEvent::Heartbeat { at_utc });
+                    out.push(ExecutionEvent::Heartbeat {
+                        at_utc,
+                        balance: Some(balance),
+                        equity: Some(equity),
+                    });
                 }
                 BridgeEvent::Tick {
                     symbol,

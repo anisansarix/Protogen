@@ -17,7 +17,7 @@ pub use api::{
     DEFAULT_BIND_HOST, DEFAULT_PORT, INITIAL_MIGRATION_SQL, MIGRATION_V2_SQL, MIGRATION_V3_SQL,
     MIGRATION_V3_VERSION,
 };
-pub use bridge_task::{spawn_demo_bridge_loop, BridgeRunnerConfig};
+pub use bridge_task::{run_mt5_session, spawn_demo_bridge_loop, BridgeRunnerConfig};
 pub use compliance_view::{build_compliance_summary, AccountComplianceSummaryDto};
 pub use nt8_bridge_task::{
     run_nt8_port_session, spawn_nt8_bridge_loop, spawn_sim_replay_loop, Nt8RunnerConfig,

@@ -151,9 +151,30 @@ pub enum BrokerOrderCmd {
     },
 }
 
+/// Tracks an accepted entry order until broker reconciliation confirms it (or it fails/closes).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InFlightOrder {
+    /// Client idempotency key sent with the entry order.
+    pub idempotency_key: String,
+    /// Uppercase broker symbol or contract name.
+    pub symbol: String,
+    /// Strategy ownership tag (magic number string on MT5, signal tag on NT8/sim).
+    pub tag: String,
+    /// Broker-assigned order/position ID returned in the entry acknowledgment, if any.
+    pub broker_order_id: Option<String>,
+    /// UTC timestamp when the order was submitted.
+    pub submitted_at_utc: DateTime<Utc>,
+}
+
 /// Normalized startup/reconnect reconciliation summary produced by any [`ExecutionPort`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PortReconciliationReport {
+    /// Broker-reported account cash balance in USD, when provided by the adapter.
+    #[serde(default)]
+    pub balance: Option<Decimal>,
+    /// Broker-reported account equity / net liquidation in USD, when provided by the adapter.
+    #[serde(default)]
+    pub equity: Option<Decimal>,
     /// Open positions managed by ProtoGen.
     pub managed_positions: Vec<PortBrokerPosition>,
     /// Manual/external open positions excluded from automated edits.
@@ -206,6 +227,12 @@ pub enum ExecutionEvent {
     Heartbeat {
         /// UTC timestamp of the heartbeat.
         at_utc: DateTime<Utc>,
+        /// Broker-reported cash balance in USD, when included in the heartbeat frame.
+        #[serde(default)]
+        balance: Option<Decimal>,
+        /// Broker-reported equity / net liquidation in USD, when included in the heartbeat frame.
+        #[serde(default)]
+        equity: Option<Decimal>,
     },
     /// Streaming top-of-book quote tick.
     Tick {

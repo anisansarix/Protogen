@@ -421,6 +421,8 @@ fn non_emergency_exit_is_deferred_until_min_hold_elapsed_and_cleared_if_closed()
     let mut orch = AccountOrchestrator::bootstrap("lucid1", profile, &mut store, t_open).unwrap();
     orch.apply_port_reconciliation(
         &PortReconciliationReport {
+            balance: None,
+            equity: None,
             managed_positions: vec![],
             manual_positions: vec![],
             unprotected_ids: vec![],
@@ -578,6 +580,8 @@ fn single_strategy_owner_blocks_second_strategy_on_same_contract() {
     );
     orch.apply_port_reconciliation(
         &PortReconciliationReport {
+            balance: None,
+            equity: None,
             managed_positions: vec![existing.clone()],
             manual_positions: vec![],
             unprotected_ids: vec![],

@@ -212,6 +212,8 @@ pub struct AccountOrchestrator {
     pub kill_switch_active: bool,
     /// True when the latest in-memory compliance state failed to persist and must be retried.
     pub compliance_dirty: bool,
+    /// Set when the latest broker state refresh failed or is stale (blocks NEW entries only; never exits).
+    pub broker_state_error: Option<String>,
     /// Non-emergency strategy exits deferred until `min_exit_hold_seconds` elapses.
     pub deferred_exits: Vec<DeferredExit>,
     /// Active single-strategy owner per uppercase futures contract symbol (netting invariant).
@@ -248,6 +250,7 @@ impl AccountOrchestrator {
             reconciled: false,
             kill_switch_active: false,
             compliance_dirty: false,
+            broker_state_error: None,
             deferred_exits: Vec::new(),
             strategy_owners: BTreeMap::new(),
         })
@@ -591,6 +594,11 @@ impl AccountOrchestrator {
                 if self.kill_switch_active {
                     notes.push("kill switch active: new entry blocked".to_owned());
                     EngineOrderAction::None
+                } else if let Some(err) = &self.broker_state_error {
+                    notes.push(format!(
+                        "broker state refresh failed/stale: new entry blocked fail-closed ({err})"
+                    ));
+                    EngineOrderAction::None
                 } else if persist_err.is_some() {
                     notes.push("persistence error: new entry blocked fail-closed".to_owned());
                     EngineOrderAction::None
@@ -812,6 +820,11 @@ impl AccountOrchestrator {
             StrategyDecision::Enter(intent) => {
                 if self.kill_switch_active {
                     notes.push("kill switch active: new entry blocked".to_owned());
+                    EngineOrderAction::None
+                } else if let Some(err) = &self.broker_state_error {
+                    notes.push(format!(
+                        "broker state refresh failed/stale: new entry blocked fail-closed ({err})"
+                    ));
                     EngineOrderAction::None
                 } else if persist_err.is_some() {
                     notes.push("persistence error: new entry blocked fail-closed".to_owned());

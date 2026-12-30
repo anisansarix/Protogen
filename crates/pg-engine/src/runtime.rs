@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::orchestrator::{AccountOrchestrator, EngineError};
 use crate::persistence::{AuditEvent, StateStore};
+use crate::port::InFlightOrder;
 
 /// Configuration binding one live runtime session to one MT5 account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +72,10 @@ pub struct LiveRuntime {
     pub telemetry: LiveTelemetry,
     /// Normalized UTC bar cache keyed by `(SYMBOL, Timeframe)`.
     pub bars: BTreeMap<(String, Timeframe), Vec<UtcBar>>,
+    /// UTC timestamp of the last successful broker state reconciliation.
+    pub last_reconcile_utc: Option<DateTime<Utc>>,
+    /// Accepted entry orders awaiting confirmation in broker position/deal snapshots.
+    pub in_flight_orders: BTreeMap<String, InFlightOrder>,
 }
 
 impl LiveRuntime {
@@ -97,7 +102,162 @@ impl LiveRuntime {
                 is_demo: false,
             },
             bars: BTreeMap::new(),
+            last_reconcile_utc: None,
+            in_flight_orders: BTreeMap::new(),
         })
+    }
+
+    /// Marks an accepted entry order in flight for `symbol` so slow position updates cannot stack duplicates.
+    pub fn mark_order_in_flight(
+        &mut self,
+        symbol: &str,
+        idempotency_key: String,
+        magic_number: u64,
+        broker_order_id: Option<String>,
+        now_utc: DateTime<Utc>,
+    ) {
+        let sym_up = symbol.to_ascii_uppercase();
+        self.in_flight_orders.insert(
+            sym_up.clone(),
+            InFlightOrder {
+                idempotency_key,
+                symbol: sym_up,
+                tag: magic_number.to_string(),
+                broker_order_id,
+                submitted_at_utc: now_utc,
+            },
+        );
+    }
+
+    /// Removes an in-flight order entry (e.g., on explicit broker rejection).
+    pub fn clear_in_flight(&mut self, symbol: &str) {
+        self.in_flight_orders.remove(&symbol.to_ascii_uppercase());
+    }
+
+    /// Returns `true` when `symbol` has an unconfirmed in-flight entry order.
+    #[must_use]
+    pub fn is_symbol_in_flight(&self, symbol: &str) -> bool {
+        self.in_flight_orders
+            .contains_key(&symbol.to_ascii_uppercase())
+    }
+
+    /// Refreshes positions, deals, balance, and equity directly from MT5 (`reconcile_state`).
+    ///
+    /// On failure, marks `orchestrator.broker_state_error = Some(...)` so NEW entries are
+    /// blocked fail-closed while protective exits remain unblocked.
+    pub fn refresh_broker_state<S: StateStore>(
+        &mut self,
+        client: &mut BridgeClient,
+        store: &mut S,
+        now_utc: DateTime<Utc>,
+        emit_audit_always: bool,
+    ) -> Result<ReconciliationReport, EngineError> {
+        let rec_resp = match client.call(BridgeCommand::ReconcileState {
+            lookback_days: self.config.reconcile_lookback_days,
+        }) {
+            Ok(resp) => resp,
+            Err(err) => {
+                self.orchestrator.broker_state_error = Some(err.to_string());
+                return Err(EngineError::Bridge(err));
+            }
+        };
+        if !rec_resp.ok {
+            let reason = rec_resp
+                .error
+                .unwrap_or_else(|| "reconcile_state failed".to_owned());
+            self.orchestrator.broker_state_error = Some(reason.clone());
+            return Err(EngineError::Bridge(BridgeError::InvalidFrame { reason }));
+        }
+        let rec_data = rec_resp.data.unwrap_or_default();
+        let positions: Vec<BrokerPosition> = match rec_data
+            .get("positions")
+            .cloned()
+            .map(serde_json::from_value)
+            .transpose()
+        {
+            Ok(Some(v)) => v,
+            Ok(None) => Vec::new(),
+            Err(err) => {
+                let reason = format!("invalid positions payload: {err}");
+                self.orchestrator.broker_state_error = Some(reason.clone());
+                return Err(EngineError::Bridge(BridgeError::InvalidFrame { reason }));
+            }
+        };
+        let deals: Vec<BrokerDeal> = match rec_data
+            .get("deals")
+            .cloned()
+            .map(serde_json::from_value)
+            .transpose()
+        {
+            Ok(Some(v)) => v,
+            Ok(None) => Vec::new(),
+            Err(err) => {
+                let reason = format!("invalid deals payload: {err}");
+                self.orchestrator.broker_state_error = Some(reason.clone());
+                return Err(EngineError::Bridge(BridgeError::InvalidFrame { reason }));
+            }
+        };
+
+        let parse_opt_dec = |k: &str| {
+            rec_data.get(k).and_then(|v| {
+                v.as_str()
+                    .and_then(|s| s.parse::<Decimal>().ok())
+                    .or_else(|| v.to_string().parse::<Decimal>().ok())
+            })
+        };
+        if let Some(bal) = parse_opt_dec("balance") {
+            self.telemetry.balance = bal;
+        }
+        if let Some(eq) = parse_opt_dec("equity") {
+            self.telemetry.equity = eq;
+        }
+        let server_time_raw = rec_data
+            .get("server_time_raw")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+
+        let snapshot = ReconciliationSnapshot {
+            balance: self.telemetry.balance,
+            equity: self.telemetry.equity,
+            positions: positions.clone(),
+            deals: deals.clone(),
+            server_time_raw,
+        };
+        let report = reconcile_startup_state(&snapshot);
+        let prev_count = self.telemetry.open_positions.len();
+        let prev_reconciled = self.orchestrator.reconciled;
+        self.telemetry.open_positions = positions;
+        self.last_reconcile_utc = Some(now_utc);
+        self.orchestrator.broker_state_error = None;
+
+        // Clear in-flight entries once reflected in broker positions or closing deals.
+        self.in_flight_orders.retain(|sym_up, pending| {
+            let magic = pending.tag.parse::<u64>().ok();
+            let in_positions = self.telemetry.open_positions.iter().any(|p| {
+                p.symbol.eq_ignore_ascii_case(sym_up)
+                    && (magic.is_none()
+                        || magic == Some(p.magic_number)
+                        || pending.broker_order_id.as_deref() == Some(&p.ticket.to_string()))
+            });
+            let in_deals = pending.broker_order_id.as_deref().is_some_and(|oid| {
+                deals
+                    .iter()
+                    .any(|d| d.position_id.to_string() == oid || d.deal_ticket.to_string() == oid)
+            });
+            !(in_positions || in_deals)
+        });
+
+        let state_changed = emit_audit_always
+            || prev_reconciled != report.safe_to_resume_entries
+            || prev_count != self.telemetry.open_positions.len();
+        if state_changed {
+            self.orchestrator
+                .apply_reconciliation(&report, store, now_utc)?;
+        } else {
+            self.orchestrator.reconciled = report.safe_to_resume_entries;
+        }
+        Ok(report)
     }
 
     /// Executes the mandatory startup sequence: `handshake` -> `reconcile_state` ->
@@ -141,51 +301,8 @@ impl LiveRuntime {
         self.telemetry.equity = ack.equity;
 
         // 2. Startup reconciliation BEFORE any bar evaluation.
-        let rec_resp = client.call(BridgeCommand::ReconcileState {
-            lookback_days: self.config.reconcile_lookback_days,
-        })?;
-        if !rec_resp.ok {
-            return Err(EngineError::Bridge(BridgeError::InvalidFrame {
-                reason: rec_resp
-                    .error
-                    .unwrap_or_else(|| "reconcile_state failed".to_owned()),
-            }));
-        }
-        let rec_data = rec_resp.data.unwrap_or_default();
-        let positions: Vec<BrokerPosition> = rec_data
-            .get("positions")
-            .cloned()
-            .map(serde_json::from_value)
-            .transpose()
-            .map_err(|err| {
-                EngineError::Bridge(BridgeError::InvalidFrame {
-                    reason: format!("invalid positions payload: {err}"),
-                })
-            })?
-            .unwrap_or_default();
-        let deals: Vec<BrokerDeal> = rec_data
-            .get("deals")
-            .cloned()
-            .map(serde_json::from_value)
-            .transpose()
-            .map_err(|err| {
-                EngineError::Bridge(BridgeError::InvalidFrame {
-                    reason: format!("invalid deals payload: {err}"),
-                })
-            })?
-            .unwrap_or_default();
-
-        let snapshot = ReconciliationSnapshot {
-            balance: self.telemetry.balance,
-            equity: self.telemetry.equity,
-            positions: positions.clone(),
-            deals,
-            server_time_raw: ack.server_time_raw,
-        };
-        let report = reconcile_startup_state(&snapshot);
-        self.telemetry.open_positions = positions;
-        self.orchestrator
-            .apply_reconciliation(&report, store, now_utc)?;
+        self.in_flight_orders.clear();
+        let report = self.refresh_broker_state(client, store, now_utc, true)?;
         self.telemetry.connected = true;
         self.telemetry.last_heartbeat_utc = Some(now_utc);
 

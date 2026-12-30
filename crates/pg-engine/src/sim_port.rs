@@ -403,6 +403,8 @@ impl ExecutionPort for SimExecutionPort {
 
         let safe_to_resume_entries = unprotected_ids.is_empty() && anti_hedge_violations.is_empty();
         Ok(PortReconciliationReport {
+            balance: Some(self.balance),
+            equity: Some(self.equity()),
             managed_positions,
             manual_positions,
             unprotected_ids,

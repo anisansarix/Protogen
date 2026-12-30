@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -26,6 +27,8 @@ use rust_decimal_macros::dec;
 
 use crate::state::AppState;
 use crate::store_v2::{BridgeSnapshotRecord, StoredTicketRecord};
+
+const MAX_BROKER_STATE_AGE_SECS: i64 = 30;
 
 /// Launch options for the embedded live MT5 DEMO bridge loop.
 #[derive(Debug, Clone)]
@@ -84,7 +87,9 @@ pub fn spawn_demo_bridge_loop(state: AppState, cfg: BridgeRunnerConfig) {
                     continue;
                 }
             };
-            if let Err(err) = run_connected_session(&state, &cfg, &mut client) {
+            if let Err(err) =
+                run_mt5_session(&state, &cfg, &mut client, None, Duration::from_secs(5))
+            {
                 eprintln!("[bridge] session ended: {err}");
             }
             mark_disconnected(&state, &cfg.account_id, "bridge disconnected");
@@ -92,10 +97,14 @@ pub fn spawn_demo_bridge_loop(state: AppState, cfg: BridgeRunnerConfig) {
     });
 }
 
-fn run_connected_session(
+/// Runs one connected MT5 DEMO bridge session against `client`.
+/// Exposed publicly for deterministic stateful fake-broker integration testing.
+pub fn run_mt5_session(
     state: &AppState,
     cfg: &BridgeRunnerConfig,
     client: &mut BridgeClient,
+    stop_flag: Option<&AtomicBool>,
+    poll_interval: Duration,
 ) -> Result<(), String> {
     let profile_id = {
         let store = state
@@ -187,9 +196,15 @@ fn run_connected_session(
         _ => Timeframe::H1,
     };
 
-    // Main poll loop: ping + drain ticks + check closed bars every 5 seconds.
+    // Main poll loop: ping + refresh broker state + drain ticks + check closed bars.
+    let poll_sleep = poll_interval.max(Duration::from_millis(50));
     loop {
-        thread::sleep(Duration::from_secs(5));
+        if let Some(flag) = stop_flag {
+            if flag.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+        }
+        thread::sleep(poll_sleep);
         let now_utc = Utc::now();
 
         let ping = client
@@ -217,6 +232,9 @@ fn run_connected_session(
         rt.telemetry.last_heartbeat_utc = Some(now_utc);
         let events = client.drain_events();
         rt.apply_events(&events, now_utc);
+
+        // Refresh authoritative broker positions, deals, balance, and equity every cycle.
+        refresh_mt5_state(state, client, &mut rt, now_utc)?;
 
         // Sync persisted kill switch from SQLite on every cycle.
         let (ks_active, news_status) = {
@@ -290,6 +308,11 @@ fn run_connected_session(
                 continue;
             }
             last_bar_ts.insert(sym_up.clone(), newest.open_time_utc);
+
+            if !rt.orchestrator.reconciled {
+                eprintln!("[bridge] {sym_up} bar skipped: account not cleanly reconciled");
+                continue;
+            }
 
             // Refresh live spec quote right before evaluating signal.
             let Some(spec) = rt.telemetry.specs.get(&sym_up).cloned() else {
@@ -366,6 +389,13 @@ fn run_connected_session(
             match outcome.order_action {
                 EngineOrderAction::None => {}
                 EngineOrderAction::SubmitEntry { ticket } => {
+                    if rt.is_symbol_in_flight(&ticket.symbol) {
+                        eprintln!(
+                            "[bridge] duplicate entry suppressed for {}: order already in flight",
+                            ticket.symbol
+                        );
+                        continue;
+                    }
                     let idem_key = format!(
                         "pg-{}-{}-{}",
                         ticket.symbol,
@@ -380,6 +410,13 @@ fn run_connected_session(
                         ticket.stop_loss,
                         ticket.take_profit
                     );
+                    rt.mark_order_in_flight(
+                        &ticket.symbol,
+                        idem_key.clone(),
+                        ticket.magic_number,
+                        None,
+                        now_utc,
+                    );
                     let resp = client.call(BridgeCommand::OrderSend {
                         idempotency_key: idem_key.clone(),
                         symbol: ticket.symbol.clone(),
@@ -390,6 +427,23 @@ fn run_connected_session(
                         magic_number: ticket.magic_number,
                         deviation_points: 20,
                     });
+                    match &resp {
+                        Ok(r) if r.ok => {
+                            let broker_order_id = r
+                                .data
+                                .as_ref()
+                                .and_then(|d| d.get("order").or_else(|| d.get("ticket")))
+                                .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned));
+                            rt.mark_order_in_flight(
+                                &ticket.symbol,
+                                idem_key.clone(),
+                                ticket.magic_number,
+                                broker_order_id,
+                                now_utc,
+                            );
+                        }
+                        _ => rt.clear_in_flight(&ticket.symbol),
+                    }
                     if let Ok(mut store) = state.store.lock() {
                         let status = match &resp {
                             Ok(r) if r.ok => "sent_demo",
@@ -432,6 +486,7 @@ fn run_connected_session(
                         Some(&cfg.account_id),
                         serde_json::json!({ "action": "submit_entry" }),
                     );
+                    refresh_mt5_state(state, client, &mut rt, Utc::now())?;
                 }
                 EngineOrderAction::ModifyStopLoss {
                     symbol,
@@ -451,6 +506,7 @@ fn run_connected_session(
                             new_take_profit: None,
                         });
                     }
+                    refresh_mt5_state(state, client, &mut rt, Utc::now())?;
                 }
                 EngineOrderAction::ClosePosition {
                     symbol,
@@ -470,6 +526,7 @@ fn run_connected_session(
                             emergency_flatten: false,
                         });
                     }
+                    refresh_mt5_state(state, client, &mut rt, Utc::now())?;
                 }
                 EngineOrderAction::EmergencyFlattenAll { reason } => {
                     eprintln!("[bridge] EMERGENCY FLATTEN ALL: {reason}");
@@ -480,6 +537,7 @@ fn run_connected_session(
                             emergency_flatten: true,
                         });
                     }
+                    refresh_mt5_state(state, client, &mut rt, Utc::now())?;
                 }
             }
         }
@@ -495,6 +553,34 @@ fn run_connected_session(
             }),
         );
     }
+}
+
+fn refresh_mt5_state(
+    state: &AppState,
+    client: &mut BridgeClient,
+    rt: &mut LiveRuntime,
+    now_utc: DateTime<Utc>,
+) -> Result<(), String> {
+    let refresh_res = {
+        let mut store = state
+            .store
+            .lock()
+            .map_err(|_| "store lock poisoned".to_owned())?;
+        rt.refresh_broker_state(client, &mut *store, now_utc, false)
+    };
+    if let Err(err) = refresh_res {
+        eprintln!("[bridge] broker state refresh failed (new entries blocked): {err}");
+    }
+    let stale = match rt.last_reconcile_utc {
+        Some(t) => (now_utc - t).num_seconds() > MAX_BROKER_STATE_AGE_SECS,
+        None => true,
+    };
+    if stale && rt.orchestrator.broker_state_error.is_none() {
+        rt.orchestrator.broker_state_error = Some(format!(
+            "broker reconciliation stale (>{MAX_BROKER_STATE_AGE_SECS}s)"
+        ));
+    }
+    Ok(())
 }
 
 fn persist_snapshot(state: &AppState, cfg: &BridgeRunnerConfig, rt: &LiveRuntime, connected: bool) {

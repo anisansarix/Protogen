@@ -116,6 +116,8 @@ pub fn nt8_fill_to_port_fill(fill: &Nt8ExecutionFill) -> PortBrokerFill {
 #[must_use]
 pub fn nt8_report_to_port_report(report: &Nt8ReconciliationReport) -> PortReconciliationReport {
     PortReconciliationReport {
+        balance: Some(report.balance),
+        equity: Some(report.equity),
         managed_positions: report
             .managed_positions
             .iter()
@@ -338,10 +340,17 @@ impl ExecutionPort for Nt8ExecutionAdapter {
         let mut out = Vec::with_capacity(events.len());
         for ev in events {
             match ev {
-                Nt8Event::Heartbeat { timestamp_utc, .. } => {
+                Nt8Event::Heartbeat {
+                    balance,
+                    equity,
+                    timestamp_utc,
+                    ..
+                } => {
                     self.last_time_utc = timestamp_utc;
                     out.push(ExecutionEvent::Heartbeat {
                         at_utc: timestamp_utc,
+                        balance: Some(balance),
+                        equity: Some(equity),
                     });
                 }
                 Nt8Event::Tick {

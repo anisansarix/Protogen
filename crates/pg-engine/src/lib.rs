@@ -26,7 +26,7 @@ pub use orchestrator::{
 };
 pub use persistence::{AuditEvent, InMemoryStateStore, StateStore};
 pub use port::{
-    execute_order_cmd, BrokerOrderCmd, ExecutionEvent, ExecutionPort, HandshakeInfo,
+    execute_order_cmd, BrokerOrderCmd, ExecutionEvent, ExecutionPort, HandshakeInfo, InFlightOrder,
     PortBrokerFill, PortBrokerPosition, PortReconciliationReport,
 };
 pub use runtime::{LiveRuntime, LiveTelemetry, RuntimeConfig};
