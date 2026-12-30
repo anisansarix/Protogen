@@ -46,11 +46,11 @@ interface QuantLabViewProps {
 }
 
 const PROFILE_OPTIONS = [
-  'fundingpips_zero_25k',
   'lucid_flex_50k_eval',
   'lucid_flex_50k_funded',
   'lucid_pro_50k_eval',
   'lucid_pro_50k_funded',
+  'fundingpips_zero_25k',
 ] as const;
 
 const STRATEGY_OPTIONS = [
@@ -127,9 +127,9 @@ export function QuantLabView({
   liveRuns,
   onRunEvaluation,
 }: QuantLabViewProps) {
-  const [strategyId, setStrategyId] = useState('donchian_trend');
-  const [firmProfileId, setFirmProfileId] = useState('fundingpips_zero_25k');
-  const [symbolsInput, setSymbolsInput] = useState('EURUSD,GBPUSD');
+  const [strategyId, setStrategyId] = useState('ny_orb_trend');
+  const [firmProfileId, setFirmProfileId] = useState('lucid_flex_50k_eval');
+  const [symbolsInput, setSymbolsInput] = useState('MES,MNQ,MGC');
   const [walkForward, setWalkForward] = useState(true);
   const [mcSims, setMcSims] = useState('500');
   const [researchNoHalt, setResearchNoHalt] = useState(false);
