@@ -11,6 +11,7 @@ pg-compliance.workspace = true
 pg-core.workspace = true
 pg-data.workspace = true
 pg-mt5-bridge.workspace = true
+pg-nt8-bridge.workspace = true
 pg-risk.workspace = true
 pg-strategy.workspace = true
 rust_decimal.workspace = true
@@ -19,6 +20,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 rust_decimal_macros.workspace = true
 
 [lints]
