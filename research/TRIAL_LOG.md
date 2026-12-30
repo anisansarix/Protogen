@@ -24,4 +24,8 @@ The following reports were generated before T4/T7/T8/T13 fixes and are marked `S
 
 | Date | Trial ID | Strategy | Market / TF | Profile | Mode / Fill | Trades | PF (1.0x) | PF (1.5x) | WF Slice PF | Max DD % | Breaches | Verdict | Notes |
 |---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---|---|
-| _pending_ | T8-rerun | Fixed-engine reruns + S1–S4 | See P3 | — | — | — | — | — | — | — | — | pending | Run via `pg-backtest` after T8/T9–T12 |
+| 2026-12-30 | AMT-1 | `amt_trend` (OHLCV proxy) | MNQ,MES / M15 | `lucid_flex_50k_eval` | Shared / close | 127 | 1.07 | 0.79 | 0.91 (118 tr) | 2.13% | 0 | **REJECT** | 2024–2025 MC survive 4.5%; 2026 holdout 46 tr PF 0.83 (-$344.75). Removed from codebase. |
+| 2026-12-30 | AMT-2 | `amt_mean_reversion` (OHLCV proxy) | MNQ,MES / M15 | `lucid_flex_50k_eval` | Shared / close | 82 | 0.73 | 0.70 | 0.82 (102 tr) | 2.83% | 0 | **REJECT** | 2024–2025 MC survive 9.2%; 2026 holdout 28 tr PF 0.49 (-$871.00). Removed from codebase. |
+| 2026-12-30 | AMT-3 | `amt_trend` (OHLCV proxy) | MNQ,MES / M5 | `lucid_flex_50k_eval` | Shared / close | 81 | 0.71 | 0.69 | 0.92 (226 tr) | 3.04% | 0 | **REJECT** | 2024–2025 MC survive 16.6%; 2026 holdout 49 tr PF 0.47 (-$1,334.50). Removed from codebase. |
+| 2026-12-30 | AMT-4 | `amt_mean_reversion` (OHLCV proxy) | MNQ,MES / M5 | `lucid_flex_50k_eval` | Shared / close | 58 | 0.54 | 0.54 | 0.72 (178 tr) | 3.04% | 0 | **REJECT** | 2024–2025 MC survive 3.5%; 2026 holdout 59 tr PF 0.44 (-$1,488.50). Removed from codebase. |
+| 2026-12-30 | S1-1 | `noise_area_momentum` (Zarattini et al. 2024) | MNQ,MES / M15 | `lucid_flex_50k_eval` | Shared / `next_bar_open` | 34 (337 WF) | 0.43 | 0.43 | 0.86 (337 tr) | 3.09% | 0 | **REJECT** | Halted at 3.09% DD after 14-loss streak; MC survive 3.2% (96.8% breach). 2026 holdout 28 tr PF 2.87 (+$3,884.25, driven by 4 shorts). `SignalBarClose` comp PF 0.44. Removed from codebase. |

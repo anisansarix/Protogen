@@ -22,8 +22,9 @@ use std::path::{Path, PathBuf};
 use chrono::Datelike;
 use pg_backtest::{
     filter_futures_series_by_year, run_futures_evaluation, run_strategy_evaluation,
-    BacktestOptions, FuturesBacktestOptions, FuturesEvaluationReport, LoadedFuturesData,
-    LoadedSymbolData, MonteCarloConfig, StrategyEvaluationReport, WalkForwardConfig,
+    BacktestOptions, EntryFillMode, FuturesBacktestOptions, FuturesEvaluationReport,
+    LoadedFuturesData, LoadedSymbolData, MonteCarloConfig, StrategyEvaluationReport,
+    WalkForwardConfig,
 };
 use pg_core::{FuturesInstrumentConfig, InstrumentConfig, ProgramType, PropFirmProfile};
 use pg_data::{
@@ -50,6 +51,7 @@ struct FlagArgs {
     walk_forward: bool,
     mc_sims: Option<usize>,
     research_no_halt: bool,
+    next_bar_open: bool,
     emit_json: bool,
     out_path: Option<String>,
 }
@@ -205,12 +207,20 @@ fn run_futures_cli(profile: &PropFirmProfile, flags: &FlagArgs) {
         ..MonteCarloConfig::default()
     });
 
+    let opts = FuturesBacktestOptions {
+        entry_fill_mode: if flags.next_bar_open {
+            EntryFillMode::NextBarOpen
+        } else {
+            EntryFillMode::SignalBarClose
+        },
+        ..FuturesBacktestOptions::default()
+    };
     let report = match run_futures_evaluation(
         &strategy_id,
         profile,
         &datasets,
         primary_tf,
-        &FuturesBacktestOptions::default(),
+        &opts,
         wf_cfg,
         mc_cfg,
         "databento_glbx_mdp3_ohlcv_1m",
@@ -362,6 +372,10 @@ fn parse_flags(args: &[String]) -> FlagArgs {
             }
             "--research-no-halt" => {
                 flags.research_no_halt = true;
+                i += 1;
+            }
+            "--next-bar-open" => {
+                flags.next_bar_open = true;
                 i += 1;
             }
             "--json" => {

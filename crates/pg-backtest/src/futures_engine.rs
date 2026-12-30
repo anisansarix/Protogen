@@ -27,7 +27,7 @@ use pg_strategy::{FuturesStrategy, FuturesStrategyContext, PositionSyncState, St
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{BacktestDiagnostics, BacktestError};
+use crate::engine::{BacktestDiagnostics, BacktestError, EntryFillMode};
 use crate::futures_cost::FuturesCostModel;
 use crate::metrics::{compute_metrics, BacktestMetrics, TradeRecord};
 
@@ -44,6 +44,9 @@ pub struct FuturesBacktestOptions {
     /// Earlier bars warm up strategy indicators without taking trades.
     #[serde(default)]
     pub min_entry_time_utc: Option<DateTime<Utc>>,
+    /// Entry fill timing (`signal_bar_close` legacy default vs `next_bar_open`).
+    #[serde(default)]
+    pub entry_fill_mode: EntryFillMode,
 }
 
 impl Default for FuturesBacktestOptions {
@@ -53,6 +56,7 @@ impl Default for FuturesBacktestOptions {
             max_allowed_spread_ticks: 6,
             stops_level_ticks: 2,
             min_entry_time_utc: None,
+            entry_fill_mode: EntryFillMode::SignalBarClose,
         }
     }
 }
@@ -150,6 +154,7 @@ pub fn run_futures_backtest(
     let mut balance = profile.initial_balance;
     let mut max_trailing_dd_pct = Decimal::ZERO;
     let mut active: Option<ActiveFuturesPosition> = None;
+    let mut pending_entry: Option<pg_strategy::StrategyEntryIntent> = None;
     let mut trades: Vec<TradeRecord> = Vec::new();
     let mut trades_today = 0u32;
     let mut last_cme_date: NaiveDate = comp_state.last_trade_date;
@@ -189,6 +194,7 @@ pub fn run_futures_backtest(
         // 1. Contract roll boundary: force-flat strictly at the pre-roll bar close so
         //    zero overnight roll-gap PnL contaminates the trade ledger.
         if series.is_roll_boundary(idx) {
+            pending_entry = None;
             if let Some(pos) = active.take() {
                 roll_forced_flattens += 1;
                 let (exit_ref_price, exit_time) = if idx > 0 {
@@ -225,6 +231,7 @@ pub fn run_futures_backtest(
         // 2. Session rollover / 17:00 ET EOD close: persist closed balance into EOD HWM
         //    strictly on the closing session date before rolling to the new CME date.
         if bar_cme_date > last_cme_date {
+            pending_entry = None;
             if let Some(pos) = active.take() {
                 forced_flat_window_exits += 1;
                 let (exit_ref_price, exit_time) = if idx > 0 {
@@ -262,6 +269,142 @@ pub fn run_futures_backtest(
             last_cme_date = bar_cme_date;
             trades_today = 0;
             prev_soft_dll_tripped = false;
+        }
+
+        // 2b. Execute queued NextBarOpen entry at this bar's open before intrabar SL/TP.
+        if options.entry_fill_mode == EntryFillMode::NextBarOpen {
+            if let Some(intent) = pending_entry.take() {
+                if active.is_none() {
+                    let open_utc = bar.open_time_utc;
+                    let calendar = NewsCalendarStatus::Fresh {
+                        events: Vec::new(),
+                        updated_at_utc: open_utc,
+                    };
+                    let open_decision = evaluate_compliance(
+                        profile,
+                        &mut comp_state,
+                        balance,
+                        balance,
+                        open_utc,
+                        None,
+                        &calendar,
+                    )?;
+                    let entry_fill = match intent.direction {
+                        Direction::Long => bar.open + spread + slippage,
+                        Direction::Short => bar.open - slippage,
+                    };
+                    let sl_valid = match intent.direction {
+                        Direction::Long => intent.stop_loss < entry_fill,
+                        Direction::Short => intent.stop_loss > entry_fill,
+                    };
+                    if sl_valid && !open_decision.should_emergency_flatten {
+                        let live_spec = LiveSymbolSpec {
+                            symbol: instrument.symbol.clone(),
+                            tick_size: instrument.tick_size,
+                            tick_value: instrument.tick_value_usd,
+                            contract_size: instrument.point_value_usd,
+                            volume_min: instrument.volume_min,
+                            volume_max: instrument.volume_max,
+                            volume_step: instrument.volume_step,
+                            stops_level_points: options.stops_level_ticks,
+                            digits: instrument.digits,
+                            bid: bar.open,
+                            ask: bar.open + spread,
+                            updated_at_utc: open_utc,
+                        };
+                        let risk_out =
+                            RiskGuard::evaluate_futures_entry(&FuturesRiskGuardContext {
+                                account_id,
+                                strategy_id: strategy.id(),
+                                profile,
+                                compliance: &open_decision,
+                                instrument,
+                                live_spec: &live_spec,
+                                open_positions: &[],
+                                sibling_accounts: &[],
+                                trades_today_for_symbol: trades_today,
+                                closed_balance: balance,
+                                effective_equity: balance,
+                                direction: intent.direction,
+                                entry_price: entry_fill,
+                                stop_loss: intent.stop_loss,
+                                take_profit: intent.take_profit,
+                                max_tick_age_seconds: 60,
+                                max_allowed_spread_price: instrument.tick_size
+                                    * Decimal::from(options.max_allowed_spread_ticks),
+                                max_contracts_cap: options.max_contracts_cap,
+                                stops_level_ticks: options.stops_level_ticks,
+                                now_utc: open_utc,
+                            })?;
+                        match risk_out {
+                            FuturesRiskGuardOutcome::Approved {
+                                ticket,
+                                active_scaling_cap_micros,
+                                ..
+                            } => {
+                                let contracts = ticket.contracts_u32().unwrap_or(0);
+                                if contracts == 0 {
+                                    signals_rejected += 1;
+                                    *rejection_reasons
+                                        .entry("zero_contracts".to_owned())
+                                        .or_insert(0) += 1;
+                                } else {
+                                    signals_approved += 1;
+                                    last_scaling_cap_micros = active_scaling_cap_micros;
+                                    let micro_eq = contracts
+                                        .saturating_mul(instrument.micro_equivalent_weight.max(1));
+                                    if micro_eq > peak_micro_equivalents_open {
+                                        peak_micro_equivalents_open = micro_eq;
+                                    }
+                                    let fees_usd =
+                                        cost_model.round_trip_fees_usd(instrument, contracts);
+                                    active = Some(ActiveFuturesPosition {
+                                        symbol: ticket.symbol,
+                                        strategy_id: ticket.strategy_id,
+                                        direction: ticket.direction,
+                                        contracts,
+                                        micro_eq,
+                                        initial_risk_usd: ticket.actual_risk_usd,
+                                        entry_price: entry_fill,
+                                        stop_loss: ticket.stop_loss,
+                                        take_profit: ticket.take_profit,
+                                        opened_at_utc: open_utc,
+                                        commission_usd: fees_usd,
+                                    });
+                                    trades_today = trades_today.saturating_add(1);
+                                }
+                            }
+                            FuturesRiskGuardOutcome::Rejected {
+                                reasons,
+                                active_scaling_cap_micros,
+                                ..
+                            } => {
+                                signals_rejected += 1;
+                                last_scaling_cap_micros = active_scaling_cap_micros;
+                                let mut hit_scaling = false;
+                                for r in reasons {
+                                    if r.contains("scaling tier") {
+                                        hit_scaling = true;
+                                    }
+                                    *rejection_reasons.entry(r).or_insert(0) += 1;
+                                }
+                                if hit_scaling {
+                                    scaling_tier_rejections += 1;
+                                }
+                            }
+                        }
+                    } else {
+                        signals_rejected += 1;
+                        *rejection_reasons
+                            .entry(if sl_valid {
+                                "next_bar_open_blocked".to_owned()
+                            } else {
+                                "gap_invalidated_sl".to_owned()
+                            })
+                            .or_insert(0) += 1;
+                    }
+                }
+            }
         }
 
         // 3. Worst-case intra-bar SL/TP checks (SL checked BEFORE TP; Short triggers & exits on Ask = Bid + spread).
@@ -458,6 +601,10 @@ pub fn run_futures_backtest(
                     }
                 }
                 signals_generated += 1;
+                if options.entry_fill_mode == EntryFillMode::NextBarOpen {
+                    pending_entry = Some(intent);
+                    continue;
+                }
 
                 let live_spec = LiveSymbolSpec {
                     symbol: instrument.symbol.clone(),

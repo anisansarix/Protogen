@@ -40,9 +40,19 @@
 - [x] Run initial evaluation for `ny_orb_trend`, `vwap_prevday_fade`, and `gold_ny_pullback` (`0/6 DEMO_APPROVED`) and publish [RESEARCH_FUTURES_REPORT.md](RESEARCH_FUTURES_REPORT.md)
 - [ ] Rerun all FX, Futures, and ML evaluations on the fixed Phase 3 engines (Short Ask-side spread, `17:00 ET` 3× swap, weekend-safe ML purge)
 
-### Phase D — Live NinjaTrader 8 `Sim101` Integration & Soak Test (In Progress)
+### Phase D — Live NinjaTrader 8 `Sim101` Integration & Soak Test (In Progress — 8/10 Live Verified 2026-12-30)
 - [x] Compile `ninjatrader/ProtoGenNt8Bridge.cs` and `mql5/ProtoGenBridge.mq5` with `0 errors` after Phase 1 safety fixes
-- [ ] Complete live 10-point `Sim101` verification checklist (SIM interlock, handshake/reconcile, unprotected manual halt, bracket entry/scaling, favorable-only SL ratchet, `10s` deferred exit vs bypass, `16:40 ET` auto-flat, soft DLL pause/reset, anti-hedging, disconnect/restart recovery)
+- [ ] Complete live 10-point `Sim101` verification checklist (`8/10` live-verified on `Sim101`):
+  - [x] 1. SIM interlock (`Sim101` on built-in `Simulation` connection)
+  - [x] 2. Handshake & reconcile (`MESH27`, `MGCG27` live quotes)
+  - [x] 3. Unprotected manual halt (`MNQH27` long, no SL → Audit `#960`)
+  - [x] 4. Bracket entry / OCO SL & TP (`MESH27` long 1, SL/TP verified)
+  - [x] 5. Favorable-only SL ratchet (rejected remove/widen, accepted tighten)
+  - [ ] 6. `10s` deferred exit vs bypass (unit-tested; pending live trigger)
+  - [ ] 7. `16:40 ET` auto-flat (unit-tested; observe live during soak)
+  - [x] 8. Soft DLL pause / reset (`$48,500.00` tripped `soft_pause`; reset to `$50,000.00`)
+  - [x] 9. Anti-hedging (opposing `MNQH27` + `MESH27` → Audit `#961`/`#962`)
+  - [x] 10. Disconnect / restart recovery (`pg-server` restart re-detected open legs & anti-hedge → Audit `#963`–`#965`)
 - [ ] Run 2–4 week `Sim101` soak test (target 20–30+ fills) and record actual fill/slippage/fee comparison in `docs/NT8_SIM_SOAK_REPORT.md`
 
 ### Phase E — Final Pre-Merge Verification Gate (Pending Verifier Sign-Off)

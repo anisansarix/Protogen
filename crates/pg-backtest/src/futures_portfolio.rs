@@ -22,7 +22,7 @@ use pg_strategy::{FuturesStrategy, FuturesStrategyContext, PositionSyncState, St
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{BacktestDiagnostics, BacktestError};
+use crate::engine::{BacktestDiagnostics, BacktestError, EntryFillMode};
 use crate::futures_cost::FuturesCostModel;
 use crate::futures_engine::FuturesBacktestOptions;
 use crate::metrics::{compute_metrics, BacktestMetrics, TradeRecord};
@@ -127,6 +127,7 @@ pub fn run_futures_portfolio_backtest(
     let mut balance = profile.initial_balance;
     let mut max_trailing_dd_pct = Decimal::ZERO;
     let mut active_by_leg: Vec<Option<OpenLegPos>> = vec![None; legs.len()];
+    let mut pending_by_leg: Vec<Option<pg_strategy::StrategyEntryIntent>> = vec![None; legs.len()];
     let mut closed_htf_end: Vec<usize> = vec![0; legs.len()];
     let mut trades_today_by_leg: Vec<u32> = vec![0; legs.len()];
     let mut last_cme_date: NaiveDate = comp_state.last_trade_date;
@@ -160,6 +161,7 @@ pub fn run_futures_portfolio_backtest(
 
         // 1. Contract roll boundary forced flat on this leg.
         if legs[leg_idx].series.is_roll_boundary(bar_idx) {
+            pending_by_leg[leg_idx] = None;
             if let Some(pos) = active_by_leg[leg_idx].take() {
                 roll_forced_flattens += 1;
                 let (exit_ref, exit_time) = if bar_idx > 0 {
@@ -183,6 +185,7 @@ pub fn run_futures_portfolio_backtest(
 
         // 2. CME day rollover: flatten any carryover legs, update EOD HWM, reset daily counts.
         if bar_cme_date > last_cme_date {
+            pending_by_leg.fill(None);
             for (li, slot) in active_by_leg.iter_mut().enumerate() {
                 if let Some(pos) = slot.take() {
                     forced_flat_window_exits += 1;
@@ -208,6 +211,167 @@ pub fn run_futures_portfolio_backtest(
             trades_today_by_leg.fill(0);
             last_cme_date = bar_cme_date;
             eod_closes_processed += 1;
+        }
+
+        // 2b. Execute queued NextBarOpen entry at this bar's open before intrabar SL/TP.
+        if options.entry_fill_mode == EntryFillMode::NextBarOpen {
+            if let Some(intent) = pending_by_leg[leg_idx].take() {
+                if active_by_leg[leg_idx].is_none() {
+                    let open_utc = bar.open_time_utc;
+                    let calendar = NewsCalendarStatus::Fresh {
+                        events: Vec::new(),
+                        updated_at_utc: open_utc,
+                    };
+                    let floating_open: Decimal = active_by_leg
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, slot)| {
+                            let p = slot.as_ref()?;
+                            let li_inst = legs[i].instrument;
+                            let diff = match p.direction {
+                                Direction::Long => p.last_mark_price - p.entry_price,
+                                Direction::Short => p.entry_price - p.last_mark_price,
+                            };
+                            Some(diff * li_inst.point_value_usd * Decimal::from(p.contracts))
+                        })
+                        .sum();
+                    let eq_open = round_money((balance + floating_open).max(Decimal::ZERO));
+                    let open_decision = evaluate_compliance(
+                        profile,
+                        &mut comp_state,
+                        balance,
+                        eq_open,
+                        open_utc,
+                        None,
+                        &calendar,
+                    )?;
+                    let entry_fill = match intent.direction {
+                        Direction::Long => bar.open + spread + slippage,
+                        Direction::Short => bar.open - slippage,
+                    };
+                    let sl_valid = match intent.direction {
+                        Direction::Long => intent.stop_loss < entry_fill,
+                        Direction::Short => intent.stop_loss > entry_fill,
+                    };
+                    if sl_valid && !open_decision.should_emergency_flatten {
+                        let open_positions: Vec<OpenPosition> = active_by_leg
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(i, slot)| {
+                                let p = slot.as_ref()?;
+                                let risk_pct = if eq_open > Decimal::ZERO {
+                                    p.initial_risk_usd / eq_open
+                                } else {
+                                    Decimal::ONE
+                                };
+                                Some(OpenPosition {
+                                    symbol: p.symbol.clone(),
+                                    base_currency: Currency::USD,
+                                    quote_currency: Currency::USD,
+                                    direction: p.direction,
+                                    risk_pct,
+                                    correlation_group: Some(legs[i].instrument.correlation_group),
+                                    micro_equivalent_count: p.micro_eq,
+                                })
+                            })
+                            .collect();
+                        let live_spec = LiveSymbolSpec {
+                            symbol: inst.symbol.clone(),
+                            tick_size: inst.tick_size,
+                            tick_value: inst.tick_value_usd,
+                            contract_size: inst.point_value_usd,
+                            volume_min: inst.volume_min,
+                            volume_max: inst.volume_max,
+                            volume_step: inst.volume_step,
+                            stops_level_points: options.stops_level_ticks,
+                            digits: inst.digits,
+                            bid: bar.open,
+                            ask: bar.open + spread,
+                            updated_at_utc: open_utc,
+                        };
+                        let risk_out =
+                            RiskGuard::evaluate_futures_entry(&FuturesRiskGuardContext {
+                                account_id,
+                                strategy_id: legs[leg_idx].strategy.id(),
+                                profile,
+                                compliance: &open_decision,
+                                instrument: inst,
+                                live_spec: &live_spec,
+                                open_positions: &open_positions,
+                                sibling_accounts: &[],
+                                trades_today_for_symbol: trades_today_by_leg[leg_idx],
+                                closed_balance: balance,
+                                effective_equity: eq_open,
+                                direction: intent.direction,
+                                entry_price: entry_fill,
+                                stop_loss: intent.stop_loss,
+                                take_profit: intent.take_profit,
+                                max_tick_age_seconds: 60,
+                                max_allowed_spread_price: inst.tick_size
+                                    * Decimal::from(options.max_allowed_spread_ticks),
+                                max_contracts_cap: options.max_contracts_cap,
+                                stops_level_ticks: options.stops_level_ticks,
+                                now_utc: open_utc,
+                            })?;
+                        match risk_out {
+                            FuturesRiskGuardOutcome::Approved { ticket, .. } => {
+                                let contracts = ticket.contracts_u32().unwrap_or(0);
+                                if contracts == 0 {
+                                    signals_rejected += 1;
+                                } else {
+                                    signals_approved += 1;
+                                    let micro_eq =
+                                        contracts.saturating_mul(inst.micro_equivalent_weight);
+                                    let comm = -round_money(
+                                        inst.round_trip_fees_per_contract_usd()
+                                            * Decimal::from(contracts),
+                                    );
+                                    active_by_leg[leg_idx] = Some(OpenLegPos {
+                                        symbol: inst.symbol.clone(),
+                                        strategy_id: ticket.strategy_id,
+                                        direction: ticket.direction,
+                                        contracts,
+                                        micro_eq,
+                                        initial_risk_usd: ticket.actual_risk_usd,
+                                        entry_price: entry_fill,
+                                        stop_loss: ticket.stop_loss,
+                                        take_profit: ticket.take_profit,
+                                        opened_at_utc: open_utc,
+                                        commission_usd: comm,
+                                        last_mark_price: bar.open,
+                                    });
+                                    trades_today_by_leg[leg_idx] += 1;
+                                    let total_micros: u32 = active_by_leg
+                                        .iter()
+                                        .filter_map(|s| s.as_ref().map(|p| p.micro_eq))
+                                        .sum();
+                                    if total_micros > peak_micro_equivalents_open {
+                                        peak_micro_equivalents_open = total_micros;
+                                    }
+                                }
+                            }
+                            FuturesRiskGuardOutcome::Rejected { reasons, .. } => {
+                                signals_rejected += 1;
+                                for r in reasons {
+                                    if r.to_ascii_lowercase().contains("scaling") {
+                                        scaling_tier_rejections += 1;
+                                    }
+                                    *rejection_reasons.entry(r).or_insert(0) += 1;
+                                }
+                            }
+                        }
+                    } else {
+                        signals_rejected += 1;
+                        *rejection_reasons
+                            .entry(if sl_valid {
+                                "next_bar_open_blocked".to_owned()
+                            } else {
+                                "gap_invalidated_sl".to_owned()
+                            })
+                            .or_insert(0) += 1;
+                    }
+                }
+            }
         }
 
         // 3. Intrabar SL/TP check on current leg (SL checked first).
@@ -403,6 +567,10 @@ pub fn run_futures_portfolio_backtest(
                     continue;
                 }
                 signals_generated += 1;
+                if options.entry_fill_mode == EntryFillMode::NextBarOpen {
+                    pending_by_leg[leg_idx] = Some(intent);
+                    continue;
+                }
                 let entry_fill = match intent.direction {
                     Direction::Long => bar.close + spread + slippage,
                     Direction::Short => bar.close - slippage,
