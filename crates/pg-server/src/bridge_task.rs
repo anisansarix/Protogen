@@ -520,6 +520,7 @@ fn persist_snapshot(state: &AppState, cfg: &BridgeRunnerConfig, rt: &LiveRuntime
             server_tz: cfg.server_tz.clone(),
             open_positions_json: open_json,
             symbol_specs_json: specs_json,
+            broker_kind: "mt5".to_owned(),
         });
     }
 }
@@ -538,6 +539,7 @@ fn mark_disconnected(state: &AppState, account_id: &str, reason: &str) {
             server_tz: String::new(),
             open_positions_json: "[]".to_owned(),
             symbol_specs_json: "[]".to_owned(),
+            broker_kind: "mt5".to_owned(),
         });
         let _ = store.log_audit_now(account_id, "bridge_disconnected", reason);
     }

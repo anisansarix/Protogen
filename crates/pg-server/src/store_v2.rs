@@ -185,7 +185,7 @@ pub struct StoredBacktestRun {
     pub created_at_utc: String,
 }
 
-/// Persisted MT5 bridge runtime snapshot.
+/// Persisted bridge runtime snapshot (`mt5`, `nt8`, or `sim`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BridgeSnapshotRecord {
     /// Account ID.
@@ -194,11 +194,11 @@ pub struct BridgeSnapshotRecord {
     pub connected: bool,
     /// Last heartbeat UTC timestamp.
     pub last_heartbeat_utc: Option<String>,
-    /// MT5 account login.
+    /// MT5 account login (0 for non-MT5 bridges).
     pub mt5_login: i64,
-    /// MT5 server name.
+    /// MT5 server name or bound NT8/sim account label.
     pub mt5_server: String,
-    /// Trade mode (`demo`, `real`, `unknown`).
+    /// Trade mode (`demo`, `sim`, `real`, `unknown`).
     pub trade_mode: String,
     /// Reported balance USD string.
     pub balance: String,
@@ -210,6 +210,13 @@ pub struct BridgeSnapshotRecord {
     pub open_positions_json: String,
     /// JSON array of broker symbol specs.
     pub symbol_specs_json: String,
+    /// Execution bridge backend kind (`"mt5"`, `"nt8"`, or `"sim"`).
+    #[serde(default = "default_snapshot_broker_kind")]
+    pub broker_kind: String,
+}
+
+fn default_snapshot_broker_kind() -> String {
+    "mt5".to_owned()
 }
 
 /// Audit log row returned to Ops UI.
@@ -734,14 +741,20 @@ impl SqliteStateStore {
         Ok(out)
     }
 
-    /// Saves the latest MT5 bridge snapshot.
+    /// Saves the latest bridge snapshot (`mt5`, `nt8`, or `sim`).
     pub fn save_bridge_snapshot(&mut self, snap: &BridgeSnapshotRecord) -> Result<(), String> {
+        let bk = if snap.broker_kind.trim().is_empty() {
+            "mt5"
+        } else {
+            snap.broker_kind.trim()
+        };
         self.conn
             .execute(
                 "INSERT INTO bridge_snapshots (
                     account_id, connected, last_heartbeat_utc, mt5_login, mt5_server,
-                    trade_mode, balance, equity, server_tz, open_positions_json, symbol_specs_json
-                 ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+                    trade_mode, balance, equity, server_tz, open_positions_json,
+                    symbol_specs_json, broker_kind
+                 ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
                  ON CONFLICT(account_id) DO UPDATE SET
                     connected = excluded.connected,
                     last_heartbeat_utc = excluded.last_heartbeat_utc,
@@ -752,7 +765,8 @@ impl SqliteStateStore {
                     equity = excluded.equity,
                     server_tz = excluded.server_tz,
                     open_positions_json = excluded.open_positions_json,
-                    symbol_specs_json = excluded.symbol_specs_json",
+                    symbol_specs_json = excluded.symbol_specs_json,
+                    broker_kind = excluded.broker_kind",
                 params![
                     snap.account_id,
                     i64::from(snap.connected),
@@ -764,14 +778,15 @@ impl SqliteStateStore {
                     snap.equity,
                     snap.server_tz,
                     snap.open_positions_json,
-                    snap.symbol_specs_json
+                    snap.symbol_specs_json,
+                    bk
                 ],
             )
             .map_err(|err| err.to_string())?;
         Ok(())
     }
 
-    /// Loads the latest MT5 bridge snapshot for an account.
+    /// Loads the latest bridge snapshot for an account.
     pub fn load_bridge_snapshot(
         &self,
         account_id: &str,
@@ -779,7 +794,8 @@ impl SqliteStateStore {
         self.conn
             .query_row(
                 "SELECT account_id, connected, last_heartbeat_utc, mt5_login, mt5_server,
-                        trade_mode, balance, equity, server_tz, open_positions_json, symbol_specs_json
+                        trade_mode, balance, equity, server_tz, open_positions_json,
+                        symbol_specs_json, broker_kind
                  FROM bridge_snapshots WHERE account_id = ?1",
                 params![account_id],
                 |r| {
@@ -795,6 +811,7 @@ impl SqliteStateStore {
                         server_tz: r.get(8)?,
                         open_positions_json: r.get(9)?,
                         symbol_specs_json: r.get(10)?,
+                        broker_kind: r.get(11)?,
                     })
                 },
             )

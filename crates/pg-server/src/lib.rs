@@ -6,6 +6,7 @@
 pub mod api;
 pub mod bridge_task;
 pub mod compliance_view;
+pub mod nt8_bridge_task;
 pub mod routes;
 pub mod sqlite_store;
 pub mod state;
@@ -18,6 +19,9 @@ pub use api::{
 };
 pub use bridge_task::{spawn_demo_bridge_loop, BridgeRunnerConfig};
 pub use compliance_view::{build_compliance_summary, AccountComplianceSummaryDto};
+pub use nt8_bridge_task::{
+    run_nt8_port_session, spawn_nt8_bridge_loop, spawn_sim_replay_loop, Nt8RunnerConfig,
+};
 pub use routes::build_router;
 pub use sqlite_store::{SqliteStateStore, StoredAccountRecord};
 pub use state::{AppState, ServerEvent};
