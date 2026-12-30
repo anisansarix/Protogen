@@ -460,9 +460,14 @@ pub fn run_mt5_session(
                 continue;
             }
 
-            // Refresh live spec quote right before evaluating signal.
-            let Some(spec) = rt.telemetry.specs.get(&sym_up).cloned() else {
-                continue;
+            // Refresh live spec quote from the broker right before evaluating signal
+            // so non-chart symbols never age out of the staleness check.
+            let spec = match rt.refresh_symbol_spec(client, &sym_up) {
+                Ok(s) => s,
+                Err(err) => {
+                    eprintln!("[bridge] {sym_up} spec refresh failed (bar skipped): {err}");
+                    continue;
+                }
             };
             let open_positions_core: Vec<OpenPosition> = rt
                 .telemetry

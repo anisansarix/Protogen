@@ -313,19 +313,7 @@ impl LiveRuntime {
         // 3. Fetch live broker specs & historical bars converted per-bar to UTC.
         for sym in &self.config.symbols.clone() {
             let sym_up = sym.to_ascii_uppercase();
-            if let Ok(spec_resp) = client.call(BridgeCommand::GetSymbolSpec {
-                symbol: sym_up.clone(),
-            }) {
-                if spec_resp.ok {
-                    if let Some(data) = spec_resp.data {
-                        if let Some(spec) =
-                            parse_live_symbol_spec(&data, &self.config.server_tz, now_utc)
-                        {
-                            self.telemetry.specs.insert(sym_up.clone(), spec);
-                        }
-                    }
-                }
-            }
+            let _ = self.refresh_symbol_spec(client, &sym_up);
 
             if bar_count > 0 {
                 for tf in [Timeframe::M15, Timeframe::H1] {
@@ -375,9 +363,42 @@ impl LiveRuntime {
         Ok(report)
     }
 
+    /// Fetches and stores a fresh broker symbol spec using the broker's quote timestamp
+    /// (never local request time). Fails closed on invalid/missing/DST-ambiguous timestamps.
+    pub fn refresh_symbol_spec(
+        &mut self,
+        client: &mut BridgeClient,
+        symbol: &str,
+    ) -> Result<LiveSymbolSpec, EngineError> {
+        let sym_up = symbol.to_ascii_uppercase();
+        let spec_resp = client.call(BridgeCommand::GetSymbolSpec {
+            symbol: sym_up.clone(),
+        })?;
+        if !spec_resp.ok {
+            return Err(EngineError::Bridge(BridgeError::InvalidFrame {
+                reason: spec_resp
+                    .error
+                    .unwrap_or_else(|| format!("get_symbol_spec failed for {sym_up}")),
+            }));
+        }
+        let data = spec_resp.data.ok_or_else(|| {
+            EngineError::Bridge(BridgeError::InvalidFrame {
+                reason: format!("missing get_symbol_spec payload for {sym_up}"),
+            })
+        })?;
+        let spec = parse_live_symbol_spec(&data, &self.config.server_tz).ok_or_else(|| {
+            EngineError::Bridge(BridgeError::InvalidFrame {
+                reason: format!("invalid get_symbol_spec payload/timestamp for {sym_up}"),
+            })
+        })?;
+        self.telemetry.specs.insert(sym_up, spec.clone());
+        Ok(spec)
+    }
+
     /// Processes unsolicited [`BridgeEvent`]s drained from [`BridgeClient`],
-    /// updating live quotes, balance/equity, and heartbeat timestamp.
+    /// updating live quotes using the broker's own quote timestamp (never `now_utc`).
     pub fn apply_events(&mut self, events: &[BridgeEvent], now_utc: DateTime<Utc>) {
+        let tz = pg_core::parse_tz(&self.config.server_tz).ok();
         for ev in events {
             match ev {
                 BridgeEvent::Heartbeat {
@@ -388,13 +409,29 @@ impl LiveRuntime {
                     self.telemetry.last_heartbeat_utc = Some(now_utc);
                 }
                 BridgeEvent::Tick {
-                    symbol, bid, ask, ..
+                    symbol,
+                    bid,
+                    ask,
+                    server_time_raw,
+                    ..
                 } => {
+                    let Some(server_tz) = tz else {
+                        continue;
+                    };
+                    let Ok(naive) = parse_broker_naive(server_time_raw) else {
+                        continue;
+                    };
+                    let Ok(quote_utc) = pg_core::broker_local_to_utc(naive, server_tz) else {
+                        continue;
+                    };
                     let sym_up = symbol.to_ascii_uppercase();
                     if let Some(spec) = self.telemetry.specs.get_mut(&sym_up) {
-                        spec.bid = *bid;
-                        spec.ask = *ask;
-                        spec.updated_at_utc = now_utc;
+                        // Never overwrite a newer quote timestamp with an older tick.
+                        if quote_utc >= spec.updated_at_utc {
+                            spec.bid = *bid;
+                            spec.ask = *ask;
+                            spec.updated_at_utc = quote_utc;
+                        }
                     }
                 }
             }
@@ -423,19 +460,18 @@ impl LiveRuntime {
 }
 
 /// Parses a `get_symbol_spec` JSON payload returned by either `ProtoGenBridge.mq5`
-/// (`server_time_raw` in broker-local time) or mock peers (`updated_at_utc` RFC-3339).
+/// (`quote_time_raw` / `server_time_raw` in broker-local time) or mock peers (`updated_at_utc`).
 /// Fails closed on missing, malformed, or DST-ambiguous/nonexistent timestamps.
-fn parse_live_symbol_spec(
-    data: &serde_json::Value,
-    server_tz: &str,
-    _fallback_utc: DateTime<Utc>,
-) -> Option<LiveSymbolSpec> {
+fn parse_live_symbol_spec(data: &serde_json::Value, server_tz: &str) -> Option<LiveSymbolSpec> {
     if let Ok(direct) = serde_json::from_value::<LiveSymbolSpec>(data.clone()) {
         return Some(direct);
     }
     let get_str = |k: &str| data.get(k).and_then(serde_json::Value::as_str);
     let parse_dec = |k: &str| get_str(k)?.parse::<Decimal>().ok();
-    let raw_ts = get_str("server_time_raw")?;
+    let raw_ts = get_str("quote_time_raw").or_else(|| get_str("server_time_raw"))?;
+    if raw_ts.trim().is_empty() {
+        return None;
+    }
     let naive = parse_broker_naive(raw_ts).ok()?;
     let tz = pg_core::parse_tz(server_tz).ok()?;
     let updated_at_utc = pg_core::broker_local_to_utc(naive, tz).ok()?;

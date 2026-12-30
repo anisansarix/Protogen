@@ -334,8 +334,16 @@ void HandleGetSymbolSpec(const string req_id, const string cmd)
    double swap_long     = SymbolInfoDouble(sym, SYMBOL_SWAP_LONG);
    double swap_short    = SymbolInfoDouble(sym, SYMBOL_SWAP_SHORT);
 
+   MqlTick last_tick;
+   datetime quote_time = 0;
+   if(SymbolInfoTick(sym, last_tick))
+      quote_time = last_tick.time;
+   if(quote_time <= 0)
+      quote_time = (datetime)SymbolInfoInteger(sym, SYMBOL_TIME);
+   string quote_time_str = (quote_time > 0) ? FormatBrokerTime(quote_time) : "";
+
    string data = StringFormat(
-      "{\"symbol\":\"%s\",\"digits\":%d,\"tick_size\":\"%s\",\"tick_value\":\"%s\",\"contract_size\":\"%s\",\"volume_min\":\"%s\",\"volume_max\":\"%s\",\"volume_step\":\"%s\",\"stops_level_points\":%I64d,\"bid\":\"%s\",\"ask\":\"%s\",\"swap_long\":\"%s\",\"swap_short\":\"%s\",\"server_time_raw\":\"%s\"}",
+      "{\"symbol\":\"%s\",\"digits\":%d,\"tick_size\":\"%s\",\"tick_value\":\"%s\",\"contract_size\":\"%s\",\"volume_min\":\"%s\",\"volume_max\":\"%s\",\"volume_step\":\"%s\",\"stops_level_points\":%I64d,\"bid\":\"%s\",\"ask\":\"%s\",\"swap_long\":\"%s\",\"swap_short\":\"%s\",\"quote_time_raw\":\"%s\",\"server_time_raw\":\"%s\"}",
       JsonEscape(sym),
       digits,
       DoubleToString(tick_size, MathMax(digits, 5)),
@@ -349,7 +357,8 @@ void HandleGetSymbolSpec(const string req_id, const string cmd)
       DoubleToString(ask, digits),
       DoubleToString(swap_long, 4),
       DoubleToString(swap_short, 4),
-      FormatBrokerTime(TimeTradeServer())
+      quote_time_str,
+      quote_time_str
    );
    SendOk(req_id, data);
 }
@@ -779,6 +788,15 @@ void EmitHeartbeatEvent()
 
 void EmitTickEvent(const string sym)
 {
+   MqlTick last_tick;
+   datetime quote_time = 0;
+   if(SymbolInfoTick(sym, last_tick))
+      quote_time = last_tick.time;
+   if(quote_time <= 0)
+      quote_time = (datetime)SymbolInfoInteger(sym, SYMBOL_TIME);
+   if(quote_time <= 0)
+      return; // Never substitute request/server time for a missing quote timestamp.
+
    int digits    = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
    long spread   = SymbolInfoInteger(sym, SYMBOL_SPREAD);
    double bid    = SymbolInfoDouble(sym, SYMBOL_BID);
@@ -790,7 +808,7 @@ void EmitTickEvent(const string sym)
       DoubleToString(bid, digits),
       DoubleToString(ask, digits),
       spread,
-      FormatBrokerTime(TimeTradeServer())
+      FormatBrokerTime(quote_time)
    );
    SendFrame(msg);
 }
