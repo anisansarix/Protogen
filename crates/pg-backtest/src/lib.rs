@@ -11,6 +11,7 @@ pub mod cost;
 pub mod engine;
 pub mod futures_cost;
 pub mod futures_engine;
+pub mod futures_runner;
 pub mod fx_rate;
 pub mod gate;
 pub mod metrics;
@@ -25,6 +26,10 @@ pub use engine::{
 };
 pub use futures_cost::FuturesCostModel;
 pub use futures_engine::{run_futures_backtest, FuturesBacktestOptions, FuturesBacktestResult};
+pub use futures_runner::{
+    build_builtin_futures_strategy, filter_futures_series_by_year, run_futures_evaluation,
+    FuturesEvaluationReport, LoadedFuturesData, BUILTIN_FUTURES_STRATEGIES,
+};
 pub use fx_rate::{BarSeriesQuoteRates, QuoteToUsdProvider, StaticQuoteRates};
 pub use gate::{
     evaluate_promotion_gate, PromotionGateInput, PromotionGateOutcome, FX_MAX_DD_CAP_PCT,
