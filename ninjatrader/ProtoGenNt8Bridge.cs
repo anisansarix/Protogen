@@ -64,6 +64,8 @@ namespace NinjaTrader.NinjaScript.AddOns
         private TcpClient activeClient;
         private StreamWriter activeWriter;
         private readonly object writerLock = new object();
+        private long activeSessionGen;
+        private long currentCommandSessionGen;
         private CancellationTokenSource cts;
         private Thread acceptThread;
         private Thread workerThread;
@@ -87,6 +89,7 @@ namespace NinjaTrader.NinjaScript.AddOns
 
         private sealed class QueuedCommand
         {
+            public long SessionGen;
             public string RequestId;
             public string CommandType;
             public Dictionary<string, object> Payload;
@@ -232,6 +235,10 @@ namespace NinjaTrader.NinjaScript.AddOns
                     client.NoDelay = true;
                     CloseActiveClient();
 
+                    QueuedCommand stale;
+                    while (commandQueue.TryDequeue(out stale)) { }
+
+                    long sessionGen = Interlocked.Increment(ref activeSessionGen);
                     lock (writerLock)
                     {
                         activeClient = client;
@@ -242,7 +249,7 @@ namespace NinjaTrader.NinjaScript.AddOns
                         };
                     }
 
-                    ReadClientLoop(client, token);
+                    ReadClientLoop(client, sessionGen, token);
                 }
                 catch (SocketException)
                 {
@@ -269,7 +276,7 @@ namespace NinjaTrader.NinjaScript.AddOns
             }
         }
 
-        private void ReadClientLoop(TcpClient client, CancellationToken token)
+        private void ReadClientLoop(TcpClient client, long sessionGen, CancellationToken token)
         {
             using (NetworkStream stream = client.GetStream())
             using (StreamReader reader = new StreamReader(stream, new UTF8Encoding(false)))
@@ -293,20 +300,21 @@ namespace NinjaTrader.NinjaScript.AddOns
                         string requestId = GetString(envelope, "request_id", string.Empty);
                         if (schemaVer != SchemaVersion)
                         {
-                            SendResponse(requestId, false, null, "unsupported schema_version: " + schemaVer.ToString(CultureInfo.InvariantCulture));
+                            SendResponseForSession(sessionGen, requestId, false, null, "unsupported schema_version: " + schemaVer.ToString(CultureInfo.InvariantCulture));
                             continue;
                         }
 
                         Dictionary<string, object> cmdObj = GetObject(envelope, "cmd");
                         if (cmdObj == null)
                         {
-                            SendResponse(requestId, false, null, "missing cmd object");
+                            SendResponseForSession(sessionGen, requestId, false, null, "missing cmd object");
                             continue;
                         }
 
                         string cmdType = GetString(cmdObj, "type", string.Empty);
                         commandQueue.Enqueue(new QueuedCommand
                         {
+                            SessionGen = sessionGen,
                             RequestId = requestId,
                             CommandType = cmdType,
                             Payload = cmdObj
@@ -315,7 +323,7 @@ namespace NinjaTrader.NinjaScript.AddOns
                     }
                     catch (Exception ex)
                     {
-                        SendResponse(string.Empty, false, null, "invalid frame: " + ex.Message);
+                        SendResponseForSession(sessionGen, string.Empty, false, null, "invalid frame: " + ex.Message);
                     }
                 }
             }
@@ -356,6 +364,11 @@ namespace NinjaTrader.NinjaScript.AddOns
                 QueuedCommand item;
                 while (!token.IsCancellationRequested && commandQueue.TryDequeue(out item))
                 {
+                    if (item.SessionGen != Interlocked.Read(ref activeSessionGen))
+                    {
+                        continue;
+                    }
+                    Interlocked.Exchange(ref currentCommandSessionGen, item.SessionGen);
                     try
                     {
                         DispatchCommand(item);
@@ -1443,6 +1456,7 @@ namespace NinjaTrader.NinjaScript.AddOns
 
         private void CloseActiveClient()
         {
+            Interlocked.Increment(ref activeSessionGen);
             lock (writerLock)
             {
                 try { if (activeWriter != null) activeWriter.Dispose(); } catch (Exception) { }
@@ -1454,6 +1468,15 @@ namespace NinjaTrader.NinjaScript.AddOns
 
         private void SendResponse(string requestId, bool ok, object data, string error)
         {
+            SendResponseForSession(Interlocked.Read(ref currentCommandSessionGen), requestId, ok, data, error);
+        }
+
+        private void SendResponseForSession(long sessionGen, string requestId, bool ok, object data, string error)
+        {
+            if (sessionGen != Interlocked.Read(ref activeSessionGen))
+            {
+                return;
+            }
             Dictionary<string, object> env = new Dictionary<string, object>
             {
                 { "kind", "response" },
